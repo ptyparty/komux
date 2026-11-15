@@ -233,4 +233,13 @@ describe("plugins and keys", () => {
     const inside = configSchema.safeParse({ modes: [{ key: "m", name: "mine", keys: [{ key: "o", popup: ["a"] }, { key: "o", popup: ["b"] }] }] });
     expect(JSON.stringify(inside.error?.issues)).toContain("o is bound twice in mine");
   });
+
+  test("agentJobs take plain commands, or long-lived ones that outlive the agent's call", () => {
+    const config = configSchema.parse({ agentJobs: ["scripts/build", { command: "scripts/up", longLived: true }] });
+    expect(config.agentJobs).toEqual([
+      { command: "scripts/build", longLived: false },
+      { command: "scripts/up", longLived: true },
+    ]);
+    expect(configSchema.safeParse({ agentJobs: [{ command: "./scripts/up", longLived: true }] }).success).toBe(false);
+  });
 });

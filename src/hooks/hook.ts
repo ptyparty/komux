@@ -237,23 +237,29 @@ export async function askQuestions(pane: AskOwner, input: QuestionInput, style: 
 
 export type BashInput = { hook_event_name: "PreToolUse"; tool_name: "Bash"; tool_input: { command?: unknown; description?: unknown; run_in_background?: unknown; [key: string]: unknown } };
 
-async function commandRefusal(pane: AskOwner, input: BashInput): Promise<string | undefined> {
+type CommandAdvice = { refusal?: string; longLived?: boolean };
+
+async function commandAdvice(pane: AskOwner, input: BashInput): Promise<CommandAdvice> {
   const { command, run_in_background } = input.tool_input;
-  if (typeof command !== "string") return undefined;
+  if (typeof command !== "string") return {};
   try {
     const response = await sendControl(pane.socket, { method: "agent.command", params: { paneId: pane.paneId, command, background: run_in_background === true } }, 300);
-    const refusal = response.ok ? (response.result as { refusal?: unknown } | undefined)?.refusal : undefined;
-    return typeof refusal === "string" ? refusal : undefined;
+    const result = response.ok ? (response.result as { refusal?: unknown; longLived?: unknown } | undefined) : undefined;
+    return { ...(typeof result?.refusal === "string" && { refusal: result.refusal }), ...(result?.longLived === true && { longLived: true }) };
   } catch (error) {
     if (!(error instanceof ControlError)) throw error;
-    return undefined;
+    return {};
   }
 }
 
-export function backgroundAsJob(input: BashInput, self: string[]): object | undefined {
+export function backgroundAsJob(input: BashInput, self: string[], longLived = false): object | undefined {
   const { command, description, run_in_background } = input.tool_input;
   if (run_in_background !== true || typeof command !== "string" || /^\s*komux\s+job\b/.test(command)) return undefined;
   const name = typeof description === "string" && description.trim() ? description.trim() : command;
+  if (longLived) {
+    const job = shellQuote([...jobRun(self), "--name", name, "--", "bash", "-c", command]);
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: job, run_in_background: false } } };
+  }
   const job = shellQuote([...jobRun(self), "--wait", "--name", name, "--", "bash", "-c", command]);
   return { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: job } } };
 }
@@ -302,9 +308,9 @@ export async function runHook(stdin: string, env: Record<string, string | undefi
   if (input.hook_event_name === "PreToolUse" && input.tool_name === "Bash") {
     const attached = pane ? undefined : attachedPaneEnv(input.session_id, procDir);
     const owner = pane ?? (attached && askOwner(attached));
-    const refusal = owner && (await commandRefusal(owner, input as unknown as BashInput));
+    const { refusal, longLived } = owner ? await commandAdvice(owner, input as unknown as BashInput) : {};
     if (refusal) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal } });
-    const job = pane && backgroundAsJob(input as unknown as BashInput, selfCommand());
+    const job = pane && backgroundAsJob(input as unknown as BashInput, selfCommand(), longLived);
     return job && JSON.stringify(job);
   }
   if (!pane) {

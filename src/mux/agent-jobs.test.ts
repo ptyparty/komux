@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { refuseAgentCommand } from "./agent-jobs.ts";
+import { refuseAgentCommand, runsAny } from "./agent-jobs.ts";
 
 const patterns = ["scripts/up", "scripts/nu-up", "scripts/build"];
 const refused = (command: string, background = false, running: { name: string; command?: string[] }[] = []) => refuseAgentCommand(patterns, command, background, running);
@@ -32,5 +32,11 @@ describe("agent job commands", () => {
       expect([command, refused(command)]).toEqual([command, undefined]);
     }
     expect(refuseAgentCommand([], "./scripts/up", false, [])).toBeUndefined();
+  });
+
+  test("tells whether a command runs any of a list", () => {
+    expect(runsAny(["scripts/up"], "cd merlot && ./scripts/up")).toBe(true);
+    expect(runsAny(["scripts/up"], "cat scripts/up")).toBe(false);
+    expect(runsAny([], "./scripts/up")).toBe(false);
   });
 });

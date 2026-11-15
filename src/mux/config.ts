@@ -120,6 +120,8 @@ const plugin = z
 
 export type Plugin = z.input<typeof plugin>;
 
+const agentJobCommand = z.string().regex(/^[^\s.][^\s]*$/, "agentJobs are a program path like \"scripts/up\", without arguments or a leading ./");
+
 export const configSchema = z
   .object({
     defaultCwd: z.string().optional().describe("Directory for new tabs; defaults to the focused pane's directory"),
@@ -127,8 +129,10 @@ export const configSchema = z
     scrollback: z.number().positive().max(4000).default(50).describe("Megabytes of history each pane keeps; 50 is roughly 70,000 lines at 80 columns"),
     untrackedCommands: z.array(z.string()).default([]).describe("Programs that never get a long-running command badge, such as editors and agents"),
     agentJobs: z
-      .array(z.string().regex(/^[^\s.][^\s]*$/, "agentJobs are a program path like \"scripts/up\", without arguments or a leading ./"))
-      .default([]).describe("Commands, such as \"scripts/up\", that agents must run in the background as jobs; foreground runs are refused"),
+      .array(z.union([agentJobCommand, z.object({ command: agentJobCommand, longLived: z.boolean().default(false) }).strict()]))
+      .default([])
+      .transform((entries) => entries.map((entry) => (typeof entry === "string" ? { command: entry, longLived: false } : entry)))
+      .describe("Commands, such as \"scripts/build\", that agents must run in the background as jobs; foreground runs are refused. Mark stacks and servers { command: \"scripts/up\", longLived: true } to start them as jobs that outlive the agent's call"),
     layouts: z.record(z.string(), layoutEntry).default({}),
     tabs: z
       .record(z.string(), z.object({ layout: z.string(), cwd: z.string().optional().describe("Working directory; defaults to defaultCwd") }).strict())

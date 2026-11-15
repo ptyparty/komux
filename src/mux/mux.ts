@@ -16,7 +16,7 @@ import { Pane, type CommandEvent } from "./pane.ts";
 import { ReadScheduler } from "./pty.ts";
 import { TabDirs } from "./tab-dirs.ts";
 import { LineTail } from "./tail.ts";
-import { refuseAgentCommand } from "./agent-jobs.ts";
+import { refuseAgentCommand, runsAny } from "./agent-jobs.ts";
 import { EventStream, type ToastFacts, type World } from "./events.ts";
 import { deliver, draftSocketPath, sendLine } from "../claude/inbox.ts";
 import { bracketedPaste, peekSpec, promptRoute } from "./peek.ts";
@@ -519,7 +519,10 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           const { paneId, command, background } = request.params;
           const tab = workspace.tabOf(paneId);
           const running = tab ? workspace.tabJobs(tab).filter((job) => job.state === "running") : [];
-          return { ok: true, result: { refusal: refuseAgentCommand(options.config.agentJobs, command, background, running) } };
+          const jobs = options.config.agentJobs;
+          const refusal = refuseAgentCommand(jobs.map((job) => job.command), command, background, running);
+          const longLived = runsAny(jobs.filter((job) => job.longLived).map((job) => job.command), command);
+          return { ok: true, result: { refusal, longLived } };
         }
         case "agent.mode": {
           const { paneId, mode } = request.params;
@@ -632,6 +635,17 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           refresh();
           if (jobId === undefined) return { ok: false, error: `no pane ${near}` };
           return { ok: true, result: { jobId, log: jobLogs.get(jobId)?.path } };
+        }
+        case "job.find": {
+          const { near, name } = request.params;
+          const job = workspace.findJob(near, name);
+          const log = job && jobLogs.get(job.id)?.path;
+          if (!job) {
+            const names = [...new Set(workspace.tabJobs(workspace.tabOf(near) ?? workspace.tab).map((candidate) => candidate.name))];
+            return { ok: false, error: `no job named "${name}"${names.length > 0 ? `; this tab's jobs are ${names.map((known) => `"${known}"`).join(", ")}` : " in this tab"}` };
+          }
+          if (!log) return { ok: false, error: `"${job.name}" has no output to read` };
+          return { ok: true, result: { jobId: job.id, name: job.name, log, state: job.state, code: job.code ?? null } };
         }
         case "job.status": {
           const job = workspace.jobStatus(request.params.jobId);

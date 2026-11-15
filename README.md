@@ -174,6 +174,13 @@ The mode row lists the tab's jobs that aren't docked, just left of the tray, eac
 Run builds and test suites with `komux job run --wait -- <command>` so the user can follow them.
 ```
 
+Without `--wait`, `komux job run` prints the job's id and returns at once, and the job keeps running. `komux job wait NAME --until PATTERN [--timeout DURATION]` then waits until a line of the job's output matches the regular expression PATTERN, and prints that line. A line printed before the wait started counts, and the wait says it was already there. It exits 1 with the job's last lines if the job ends first, and 124 if `--timeout` (such as `90s`, `15m` or `1h`) passes first; with no timeout it waits as long as it takes. NAME is the job's name, looked for in this tab first, or its id. An agent starts a stack and gets on with testing the moment it is up:
+
+```
+komux job run --name stack -- ./scripts/up
+komux job wait stack --until 'Listening on' --timeout 15m
+```
+
 Closing a tab closes its jobs. A job's output is also written to `$KOMUX_TAB_DIR/jobs/<id>.log`.
 
 ## Scripts
@@ -355,8 +362,8 @@ With the hooks in place:
 - **Hiding a question:** **Alt j** hides an open komux form so you can look around before answering. It stays pending, the tab keeps its `?`, and a notice above the bar says a question is waiting. Alt j (or Alt a) shows it again.
 - **Claude's questions:** with a `PreToolUse` hook on `AskUserQuestion`, Claude's questions open as a komux popup in the agent's tab, and the answers go straight back to Claude. Esc hides the question for later; Ctrl+c falls back to Claude's own dialog.
 - **Sessions:** with `SessionStart` (no matcher) also pointed at the hook, komux knows which conversation each pane holds as soon as it starts. Without it, a pane's conversation is known from its first prompt. `komux claude` uses this to send you to a conversation that is already open.
-- **Background commands as jobs:** with a `PreToolUse` hook on `Bash` (matcher `AskUserQuestion|Bash` covers both), commands Claude runs in the background, such as dev servers and watchers, run as jobs in the agent's tab, named after Claude's description of them. The job starts in the directory and environment of Claude's shell. Claude still reads its output and can stop it; stopping one closes its job. Permission rules and prompts see the command wrapped in `komux job run`, so the komux popup offers no "Always allow" for it.
-- **Commands that must be jobs:** list them in the config's `agentJobs`, such as `["scripts/up", "scripts/build"]`. When an agent runs one in the foreground or with `--detach`, the hook refuses and tells it to run the command in the background, so it becomes a job. A second run while one is still going in the tab is refused too. Only commands in command position count, so `cat scripts/up` is fine.
+- **Background commands as jobs:** with a `PreToolUse` hook on `Bash` (matcher `AskUserQuestion|Bash` covers both), commands Claude runs in the background, such as dev servers and watchers, run as jobs in the agent's tab, named after Claude's description of them. The job starts in the directory and environment of Claude's shell. Claude still reads its output and can stop it; stopping one closes its job. Permission rules and prompts see the command wrapped in `komux job run`, so the komux popup offers no "Always allow" for it. A command listed as long-lived in `agentJobs` instead starts as a job that doesn't belong to Claude's tool call: the call returns at once with the job's name, and the job keeps running when Claude's background-task time limit passes or Claude exits.
+- **Commands that must be jobs:** list them in the config's `agentJobs`, such as `["scripts/build", { command: "scripts/up", longLived: true }]`. When an agent runs one in the foreground or with `--detach`, the hook refuses and tells it to run the command in the background, so it becomes a job. A second run while one is still going in the tab is refused too. Only commands in command position count, so `cat scripts/up` is fine. Mark stacks and servers `longLived` so they outlive the agent, as above; the `komux-jobs` rule tells agents to wait on them with `komux job wait`.
 
 - **Waking on answers:** a second `Stop` hook running `komux hook --wake` with `"async": true, "asyncRewake": true` waits, in the background, for forms the agent opened and left pending. When you answer or dismiss one, Claude wakes up with the answer instead of waiting for your next prompt.
 

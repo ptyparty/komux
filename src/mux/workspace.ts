@@ -564,6 +564,14 @@ export class Workspace {
     return id;
   }
 
+  findJob(near: PaneId, name: string): Job | undefined {
+    const byId = /^\d+$/.test(name) ? this.jobStatus(Number(name)) : undefined;
+    if (byId) return byId;
+    const here = this.tabOf(near)?.id;
+    const rank = (job: Job) => (job.tabId === here ? 2 : 0) + (job.state === "running" ? 1 : 0);
+    return this.jobs.filter((job) => job.name === name).sort((a, b) => rank(b) - rank(a) || b.started - a.started)[0];
+  }
+
   awaitedJobs(id: PaneId): number {
     return this.jobs.filter((job) => job.startedBy === id && job.state === "running").length;
   }

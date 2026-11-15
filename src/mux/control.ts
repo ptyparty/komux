@@ -45,6 +45,7 @@ export const controlRequest = z.discriminatedUnion("method", [
     params: z.object({ command: z.array(z.string()).min(1), near: z.number().int(), name: z.string().optional(), cwd: z.string().optional(), env: z.record(z.string(), z.string()).optional(), awaited: z.boolean().optional() }),
   }),
   z.object({ method: z.literal("job.status"), params: z.object({ jobId: z.number().int() }) }),
+  z.object({ method: z.literal("job.find"), params: z.object({ near: z.number().int(), name: z.string().min(1) }) }),
   z.object({ method: z.literal("job.stop"), params: z.object({ jobId: z.number().int() }) }),
   z.object({ method: z.literal("agent.session"), params: z.object({ paneId: z.number().int(), sessionId: z.string().min(1) }) }),
   z.object({ method: z.literal("claude.sessions") }),

@@ -1845,6 +1845,17 @@ describe("Workspace", () => {
     expect(workspace.hiddenAsks()).toEqual([]);
   });
 
+  test("a job is found by name, in this tab first and running first, or by id", () => {
+    const workspace = new Workspace(new FakeHost());
+    const near = workspace.focused;
+    const old = workspace.runJob(near, ["old"], "stack")!;
+    workspace.jobFinished(old, 1);
+    const stack = workspace.runJob(near, ["up"], "stack")!;
+    expect(workspace.findJob(near, "stack")?.id).toBe(stack);
+    expect(workspace.findJob(near, String(old))?.id).toBe(old);
+    expect(workspace.findJob(near, "missing")).toBeUndefined();
+  });
+
   test("a question that hides itself stays pending with its badge, and Alt j or Alt a brings it back", () => {
     const workspace = new Workspace(new FakeHost());
     workspace.openPopup(50, "Allow Bash?");

@@ -265,8 +265,31 @@ describe("komux hook", () => {
     expect(await runHook(JSON.stringify(background), {})).toBeUndefined();
     expect(await runHook(JSON.stringify({ ...background, tool_input: { command: "ls" } }), inPane)).toBeUndefined();
     expect(backgroundAsJob({ ...background, tool_input: { command: "komux job run -- make", run_in_background: true } }, ["komux"])).toBeUndefined();
+    expect(backgroundAsJob(background, ["komux"], true)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        updatedInput: { ...tool_input, command: `komux job run --name 'Start the API' -- bash -c 'cd api && echo '\\''up'\\'''`, run_in_background: false },
+      },
+    });
     const wrapped = { ...bash, tool_input: { command: "komux job run --wait --name x -- bash -c ls" } };
     expect(permissionForm(wrapped, ["komux"]).elements[1]).toMatchObject({ options: [{ value: "allow" }, { value: "deny" }] });
+  });
+
+  test("a long-lived command starts as a job that outlives the call, and the call returns at once", async () => {
+    const socket = join(dir, "stack.sock");
+    const server = serveControl(socket, (request) => ({ ok: true, result: request.method === "agent.command" ? { longLived: request.params.command.includes("scripts/up") } : undefined }));
+    const env = { KOMUX_SOCKET: socket, KOMUX_PANE_ID: "7" };
+    const run = async (command: string) => JSON.parse((await runHook(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "stack", run_in_background: true } }), env))!).hookSpecificOutput.updatedInput;
+    try {
+      const stack = await run("./scripts/up");
+      expect(stack.command).toMatch(/job run --name stack -- bash -c/);
+      expect(stack.run_in_background).toBe(false);
+      const build = await run("./scripts/build");
+      expect(build.command).toContain("job run --wait");
+      expect(build.run_in_background).toBe(true);
+    } finally {
+      server.stop();
+    }
   });
 });
 

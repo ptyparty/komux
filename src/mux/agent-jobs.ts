@@ -19,13 +19,17 @@ export function refuseAgentCommand(patterns: string[], command: string, backgrou
   for (const words of simpleCommands(command)) {
     const pattern = patterns.find((candidate) => runs(words[0]!, candidate));
     if (!pattern) continue;
-    const howTo = `In komux, run \`${pattern}\` with the Bash tool's run_in_background: true and without --detach, so it runs as a job the user can watch. Read its output to tell when it is ready.`;
+    const howTo = `In komux, run \`${pattern}\` with the Bash tool's run_in_background: true and without --detach, so it runs as a job the user can watch. If it is a stack or server, wait for it with \`komux job wait NAME --until PATTERN\` on its ready line.`;
     if (!background) return `${pattern} must run in the background. ${howTo}`;
     if (words.slice(1).some((word) => word === "--detach" || word.startsWith("--detach="))) return `Drop --detach from ${pattern}. ${howTo}`;
     const already = running.find((job) => job.command !== undefined && simpleCommands(job.command.map(quote).join(" ")).some((job) => runs(job[0]!, pattern)));
     if (already) return `${pattern} is already running as the job "${already.name}" in this tab. Stop that job first, or restart parts of it, rather than starting another.`;
   }
   return undefined;
+}
+
+export function runsAny(patterns: string[], command: string): boolean {
+  return simpleCommands(command).some((words) => patterns.some((pattern) => runs(words[0]!, pattern)));
 }
 
 function quote(word: string): string {
