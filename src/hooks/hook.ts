@@ -86,6 +86,7 @@ export function permissionForm(input: PermissionInput, self: string[] = selfComm
       { type: "text", id: "reason", label: "Tell Claude why (optional)", when: 'selected(decision, "deny")' },
     ],
     submitLabel: "Answer",
+    escape: "later",
   };
 }
 
@@ -149,6 +150,7 @@ export function planForm(plan: string): FormSpec {
       { type: "text", id: "feedback", label: "What should Claude change?", multiline: true, when: 'selected(decision, "keep")' },
     ],
     submitLabel: "Answer",
+    escape: "later",
   };
 }
 
@@ -203,6 +205,7 @@ export function questionForm(questions: ClaudeQuestion[]): FormSpec {
       options: uniqueBy(question.options, (option) => option.label).map((option) => ({ value: option.label, label: option.label, description: option.description })),
     })),
     submitLabel: "Answer",
+    escape: "later",
   };
 }
 

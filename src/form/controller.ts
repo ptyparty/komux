@@ -41,7 +41,8 @@ export type FormAction =
   | { type: "setNote"; id: string; value: string }
   | { type: "setDeferReason"; value: string }
   | { type: "submit" }
-  | { type: "cancel" };
+  | { type: "cancel" }
+  | { type: "later" };
 
 export type ChoiceState = {
   cursor: number;
@@ -70,6 +71,7 @@ export class FormController {
   private focusKey: string;
   deferring = false;
   deferReason = "";
+  laterRequested = false;
 
   constructor(spec: FormSpec) {
     this.spec = spec;
@@ -205,6 +207,10 @@ export class FormController {
       case "cancel":
         if (this.focused().kind === "deferReason") return this.stopDeferring();
         this.result = { status: "cancelled" };
+        return;
+      case "later":
+        if (this.focused().kind === "deferReason") return this.stopDeferring();
+        this.laterRequested = true;
         return;
     }
   }

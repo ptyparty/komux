@@ -839,7 +839,7 @@ describe("Workspace", () => {
     const claude = workspace.focused;
     const compose = workspace.reservePaneId();
     workspace.openViewPopup(compose, "Message Claude", claude, undefined, draftKey(claude));
-    expect(workspace.hideViewPopup(compose)).toBe(true);
+    expect(workspace.hidePopup(compose)).toBe(true);
     expect(workspace.popup).toBeUndefined();
     expect(workspace.hasDraft(claude)).toBe(true);
     expect(host.destroyed).toEqual([]);
@@ -853,7 +853,7 @@ describe("Workspace", () => {
     workspace.paneExited(claude);
     expect(host.destroyed).toContain(compose);
     expect(workspace.popups).toEqual([]);
-    expect(workspace.hideViewPopup(compose)).toBe(false);
+    expect(workspace.hidePopup(compose)).toBe(false);
   });
 
   test("Alt p and Alt a bring the open reply forward, and replace it once a newer reply arrives", () => {
@@ -1841,6 +1841,20 @@ describe("Workspace", () => {
     expect(workspace.hiddenAsks()).toEqual([]);
   });
 
+  test("a question that hides itself stays pending with its badge, and Alt j or Alt a brings it back", () => {
+    const workspace = new Workspace(new FakeHost());
+    workspace.openPopup(50, "Allow Bash?");
+    expect(workspace.popup?.id).toBe(50);
+    expect(workspace.hidePopup(50)).toBe(true);
+    expect(workspace.popup).toBeUndefined();
+    expect(workspace.tabAttention(workspace.tab)).toBe("waiting");
+    press(workspace, "alt+j");
+    expect(workspace.popup?.id).toBe(50);
+    workspace.hidePopup(50);
+    press(workspace, "alt+a");
+    expect(workspace.popup?.id).toBe(50);
+  });
+
   test("Alt keys reach komux over every kind of popup", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
@@ -2141,9 +2155,9 @@ describe("review fixes", () => {
     const workspace = new Workspace(host, "/home", config);
     press(workspace, "alt+m");
     workspace.openViewPopup(7, "your move", 1, undefined, host.bindingKeys[0]);
-    workspace.hideViewPopup(7);
+    workspace.hidePopup(7);
     press(workspace, "alt+m");
-    workspace.hideViewPopup(7);
+    workspace.hidePopup(7);
     press(workspace, "ctrl+space", "m", "m");
     expect(host.bindings).toHaveLength(1);
     expect(workspace.popup?.id).toBe(7);

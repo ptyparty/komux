@@ -246,8 +246,8 @@ export class Workspace {
     return true;
   }
 
-  hideViewPopup(id: PaneId): boolean {
-    const popup = this.popups.find((candidate) => candidate.id === id && candidate.kind === "view");
+  hidePopup(id: PaneId): boolean {
+    const popup = this.popups.find((candidate) => candidate.id === id && candidate.kind !== "job");
     if (!popup) return false;
     popup.hidden = true;
     return true;

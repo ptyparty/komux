@@ -19,10 +19,10 @@ afterEach(async () => {
   setup = undefined;
 });
 
-async function open(elements: unknown[], images: ImageOutput = { enabled: false, write: () => {} }, spec: object = {}): Promise<{ setup: TestRendererSetup; result: Promise<FormResult> }> {
+async function open(elements: unknown[], images: ImageOutput = { enabled: false, write: () => {} }, spec: object = {}, onLater?: () => void): Promise<{ setup: TestRendererSetup; result: Promise<FormResult> }> {
   setup = await createTestRenderer({ width: 60, height: 24 });
   const controller = new FormController(parseFormSpec({ title: "Deploy", description: "Ship it?", elements, ...spec }));
-  const result = runForm(setup.renderer, controller, images);
+  const result = runForm(setup.renderer, controller, images, onLater);
   await setup.renderOnce();
   return { setup, result };
 }
@@ -171,6 +171,17 @@ describe("form view", () => {
     const { setup, result } = await open([{ type: "text", id: "name", label: "Name" }]);
     setup.mockInput.pressEscape();
     expect(await result).toEqual({ status: "cancelled" });
+  });
+
+  test("escape on a form that waits for later hides it and keeps it open for an answer", async () => {
+    let hidden = 0;
+    const { setup, result } = await open([{ type: "choice", id: "decision", label: "Allow?", default: "deny", options: [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }] }], undefined, { escape: "later" }, () => hidden++);
+    expect(await renderedWith(setup, "Esc later")).toContain("Esc later");
+    setup.mockInput.pressEscape();
+    for (let attempt = 0; attempt < 50 && hidden === 0; attempt++) await Bun.sleep(10);
+    expect(hidden).toBe(1);
+    setup.mockInput.pressKey("s", { ctrl: true });
+    expect(await result).toEqual({ status: "submitted", values: { decision: "deny" } });
   });
 
   test("not right now asks why and sends the reason with Enter", async () => {

@@ -1,4 +1,5 @@
 import { resolveImagePaths, type FormSpec } from "../form/schema.ts";
+import { sendControl } from "../mux/control.ts";
 import { launchForm, resolveHost, type HostName, type Launch } from "./hosts.ts";
 import type { AskOwner, AskStatus, AskStore } from "./store.ts";
 
@@ -56,12 +57,20 @@ export async function answer(store: AskStore, id: string): Promise<AskStatus> {
     (status) => status.status !== "pending" && answered.abort(),
     () => {},
   );
-  const result = await showForm(await store.spec(id), () => store.complete(id, { status: "cancelled" }), answered.signal);
+  const { spec, hide } = popupEscape(await store.spec(id), process.env);
+  const result = await showForm(spec, () => store.complete(id, { status: "cancelled" }), answered.signal, hide);
   done.abort();
   if (answered.signal.aborted) return store.status(id);
   if (await store.complete(id, result)) return result;
   const recorded = await store.status(id);
   return notice(`Your answer was not recorded: this question was already ${recorded.status} in another window.`, recorded);
+}
+
+export function popupEscape(spec: FormSpec, env: Record<string, string | undefined>): { spec: FormSpec; hide?: () => void } {
+  if (spec.escape !== "later") return { spec };
+  const popup = askOwner(env);
+  if (!popup) return { spec: { ...spec, escape: "cancel" } };
+  return { spec, hide: () => void sendControl(popup.socket, { method: "popup.hide", params: { paneId: popup.paneId } }, 1000).catch(() => undefined) };
 }
 
 async function notice(message: string, status: AskStatus): Promise<AskStatus> {

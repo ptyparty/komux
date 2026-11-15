@@ -113,6 +113,7 @@ export const formSpec = z
     elements: z.array(element).min(1),
     submitLabel: z.string().optional(),
     deferrable: z.boolean().optional(),
+    escape: z.enum(["cancel", "later"]).optional(),
   })
   .superRefine(validateForm);
 

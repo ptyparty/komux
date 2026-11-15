@@ -34,16 +34,19 @@ const confirmKeys: Record<string, FormAction> = {
   n: { type: "right" },
 };
 
-export function keyToAction(key: Key, focused: Focusable, position?: EditorPosition): FormAction | null {
+export type EscapeMeans = "cancel" | "later";
+
+export function keyToAction(key: Key, focused: Focusable, position?: EditorPosition, escape: EscapeMeans = "cancel"): FormAction | null {
   const name = keyName(key);
+  if (name === "escape" && escape === "later") return { type: "later" };
   return always[name] ?? modeKeys(focused, position)[name] ?? null;
 }
 
-export function keyHints(focused: Focusable): KeyHint[] {
+export function keyHints(focused: Focusable, escape: EscapeMeans = "cancel"): KeyHint[] {
   const hints = focusHints(focused);
   if (focused.kind === "deferReason") return [...hints, { keys: "Esc", action: "back" }];
   const move = hints.some((hint) => hint.keys === "Tab") ? [] : [{ keys: "Tab/⇧Tab", action: "move" }];
-  return [...hints, ...move, { keys: "^S", action: "submit" }, { keys: "Esc", action: "cancel" }];
+  return [...hints, ...move, { keys: "^S", action: "submit" }, { keys: "Esc", action: escape }];
 }
 
 function modeKeys(focused: Focusable, position?: EditorPosition): Record<string, FormAction> {

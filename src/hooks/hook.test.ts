@@ -2,7 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { popupEscape } from "../ask/ask.ts";
 import { AskStore } from "../ask/store.ts";
+import { decidePermission } from "../claude/permissions.ts";
 import { serveControl, type ControlRequest } from "../mux/control.ts";
 import { backgroundAsJob, sessionForEvent, waitForAnswers, permissionDecision, permissionForm, planDecision, planForm, questionAnswers, questionForm, runHook, stateForEvent, unseenNotice, type ClaudeQuestion, type PermissionInput } from "./hook.ts";
 
@@ -199,6 +201,46 @@ describe("komux hook", () => {
     expect(requests[0]).toEqual({ method: "agent.state", params: { paneId: 7, state: "working" } });
     expect(requests[2]).toMatchObject({ params: { title: "Allow Bash?", paneId: 7 } });
     expect(owners).toEqual([undefined]);
+  });
+
+  test("Esc on a Claude popup hides it, and an answer given after that still reaches Claude", async () => {
+    const socket = join(dir, "later.sock");
+    const requests: ControlRequest[] = [];
+    const server = serveControl(socket, async (request) => {
+      requests.push(request);
+      if (request.method === "popup.open") {
+        const command = request.params.command;
+        const askId = command[command.indexOf("--ask") + 1]!;
+        const store = new AskStore(command[command.indexOf("--asks-dir") + 1]!);
+        const { spec, hide } = popupEscape(await store.spec(askId), { KOMUX_SOCKET: socket, KOMUX_PANE_ID: "40" });
+        expect(spec.escape).toBe("later");
+        setTimeout(() => hide!(), 10);
+        setTimeout(() => store.complete(askId, { status: "submitted", values: { decision: "allow" } }), 80);
+      }
+      return { ok: true };
+    });
+    const previous = { state: process.env.KOMUX_STATE_DIR, socket: process.env.KOMUX_SOCKET, pane: process.env.KOMUX_PANE_ID };
+    Object.assign(process.env, { KOMUX_SOCKET: socket, KOMUX_PANE_ID: "7", KOMUX_STATE_DIR: join(dir, "later-state") });
+    try {
+      const write = { tool_name: "Write", input: { file_path: "/tmp/a.txt" } };
+      expect(await decidePermission(write, process.env)).toEqual({ behavior: "allow", updatedInput: write.input });
+    } finally {
+      server.stop();
+      restore("KOMUX_STATE_DIR", previous.state);
+      restore("KOMUX_SOCKET", previous.socket);
+      restore("KOMUX_PANE_ID", previous.pane);
+    }
+    expect(requests.map((request) => request.method)).toEqual(["agent.state", "popup.open", "popup.hide", "agent.state"]);
+    expect(requests[2]).toEqual({ method: "popup.hide", params: { paneId: 40 } });
+    expect(requests[3]).toMatchObject({ params: { state: "working" } });
+  });
+
+  test("Claude popups say Esc means later, and other forms keep Esc as cancel outside komux", () => {
+    expect(permissionForm(bash).escape).toBe("later");
+    expect(planForm("# Plan").escape).toBe("later");
+    expect(questionForm([{ question: "Tea?", options: [{ label: "Yes" }] }]).escape).toBe("later");
+    expect(popupEscape(permissionForm(bash), {})).toEqual({ spec: { ...permissionForm(bash), escape: "cancel" } });
+    expect(popupEscape({ title: "Hi", elements: [] }, { KOMUX_SOCKET: "/s", KOMUX_PANE_ID: "1" })).toEqual({ spec: { title: "Hi", elements: [] } });
   });
 
   test("native komux Claude sessions answer their own permission requests and questions", async () => {

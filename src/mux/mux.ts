@@ -692,7 +692,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return { ok: true };
         }
         case "popup.hide":
-          if (!workspace.hideViewPopup(request.params.paneId)) return { ok: false, error: `no popup ${request.params.paneId}` };
+          if (!workspace.hidePopup(request.params.paneId)) return { ok: false, error: `no popup ${request.params.paneId}` };
           refresh();
           return { ok: true };
         case "job.hide":

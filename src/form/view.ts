@@ -16,7 +16,7 @@ import {
 import { theme } from "../mux/theme.ts";
 import { styled, type Part } from "../ui/styled.ts";
 import { FormController, takesNotes, type FormResult, type Focusable } from "./controller.ts";
-import { isEditing, keyHints, keyToAction, type EditorPosition } from "./keys.ts";
+import { isEditing, keyHints, keyToAction, type EditorPosition, type EscapeMeans } from "./keys.ts";
 import { fitImage, imageIdColor, newImageId, placeholderLines, readImage, terminalImageOutput, uploadCommands, type ImageBox, type ImageOutput } from "./image.ts";
 import type { ChoiceElement, ConfirmElement, Element, ImageElement, NumberElement, SlidesElement, TextElement } from "./schema.ts";
 
@@ -37,9 +37,9 @@ interface ElementView {
   editors(): Editor[];
 }
 
-export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput()): Promise<FormResult> {
+export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput(), onLater: () => void = () => {}): Promise<FormResult> {
   return new Promise((resolve) => {
-    const view = new FormView(renderer, controller, images, resolve);
+    const view = new FormView(renderer, controller, images, resolve, onLater);
     view.sync();
   });
 }
@@ -57,6 +57,7 @@ class FormView {
     private readonly controller: FormController,
     private readonly images: ImageOutput,
     private readonly resolve: (result: FormResult) => void,
+    private readonly onLater: () => void,
   ) {
     const frame = new BoxRenderable(renderer, {
       backgroundColor: theme.raised,
@@ -111,6 +112,10 @@ class FormView {
     this.syncFocus();
     this.syncHints();
     if (this.controller.result) this.finish(this.controller.result);
+    if (this.controller.laterRequested) {
+      this.controller.laterRequested = false;
+      this.onLater();
+    }
   }
 
   private readonly changed = (): void => {
@@ -119,12 +124,12 @@ class FormView {
   };
 
   private readonly syncHints = (): void => {
-    this.hints.content = renderHints(this.controller.focused(), this.overflows());
+    this.hints.content = renderHints(this.controller.focused(), this.overflows(), this.controller.spec.escape);
   };
 
   private readonly onKey = (key: KeyEvent): void => {
     const focused = this.controller.focused();
-    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)));
+    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.controller.spec.escape);
     if (!action) return this.page(key);
     key.preventDefault();
     for (const view of this.views.values()) view.flush();
@@ -218,10 +223,10 @@ function elementRootId(id: string): string {
   return `element-${id}`;
 }
 
-function renderHints(focused: Focusable, overflows: boolean): StyledText {
+function renderHints(focused: Focusable, overflows: boolean, escape?: EscapeMeans): StyledText {
   const chunks: Part[] = [];
   const scrolling = overflows ? [{ keys: "PgUp/PgDn", action: "scroll" }] : [];
-  [...keyHints(focused), ...scrolling].forEach((hint, index) => {
+  [...keyHints(focused, escape), ...scrolling].forEach((hint, index) => {
     if (index > 0) chunks.push("  ");
     chunks.push(fg(theme.text)(hint.keys), fg(palette.muted)(` ${hint.action}`));
   });

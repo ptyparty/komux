@@ -3,7 +3,7 @@ import { FormController, type FormResult } from "./controller.ts";
 import type { FormSpec } from "./schema.ts";
 import { runForm } from "./view.ts";
 
-export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unknown>, close?: AbortSignal): Promise<FormResult> {
+export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unknown>, close?: AbortSignal, onLater?: () => void): Promise<FormResult> {
   const renderer = await createCliRenderer({ exitOnCtrlC: false, exitSignals: [], useMouse: true });
   const signals = ["SIGHUP", "SIGTERM", "SIGINT"] as const;
   const onSignal = async () => {
@@ -20,7 +20,7 @@ export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unkno
       else close?.addEventListener("abort", onClose, { once: true });
     });
     try {
-      return await Promise.race([runForm(renderer, new FormController(spec)), closed]);
+      return await Promise.race([runForm(renderer, new FormController(spec), undefined, onLater), closed]);
     } finally {
       close?.removeEventListener("abort", onClose);
     }
