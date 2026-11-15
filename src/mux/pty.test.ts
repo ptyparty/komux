@@ -43,4 +43,22 @@ describe("Pty", () => {
     expect(output).toContain("got:hello");
     expect(exited).toBe(true);
   });
+
+  test("redraw sends SIGWINCH to the program in front, even when the size is unchanged", async () => {
+    let output = "";
+    const pty = new Pty({
+      command: ["bash", "-c", "trap 'echo winched' WINCH; echo ready; while true; do sleep 0.05; done"],
+      cols: 80,
+      rows: 24,
+      scheduler: new ReadScheduler(6, 16),
+      onData: (data) => {
+        output += new TextDecoder().decode(data);
+      },
+    });
+    for (let i = 0; i < 100 && !output.includes("ready"); i++) await Bun.sleep(20);
+    pty.redraw();
+    for (let i = 0; i < 100 && !output.includes("winched"); i++) await Bun.sleep(20);
+    expect(output).toContain("winched");
+    pty.kill();
+  });
 });

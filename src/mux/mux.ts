@@ -365,6 +365,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       openViewPopup(near, binding.popup!, binding.name ?? binding.popup![0]!, size, false, key);
     },
     rememberTab: (tab) => recentTabs.remember(tab),
+    redraw: (id) => panes.get(id)?.redraw(),
   };
 
   const conversations = new ConversationTitles(() => refresh());

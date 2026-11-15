@@ -1,6 +1,6 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { closeSync, writeSync } from "node:fs";
-import { EAGAIN, errno, fcntl, ioctl, libcPath, O_NONBLOCK, TIOCSWINSZ } from "./libc.ts";
+import { EAGAIN, errno, fcntl, ioctl, libcPath, O_NONBLOCK, TIOCGPGRP, TIOCSWINSZ } from "./libc.ts";
 
 const F_GETFL = 3;
 const F_SETFL = 4;
@@ -213,6 +213,13 @@ export class Pty {
   resize(cols: number, rows: number, width = 0, height = 0): void {
     const size = new Uint16Array([rows, cols, width, height]);
     ioctl(this.master, TIOCSWINSZ, ptr(size));
+  }
+
+  redraw(): void {
+    if (this.closed) return;
+    const group = new Int32Array(1);
+    const foreground = ioctl(this.master, TIOCGPGRP, ptr(group)) === 0 && group[0]! > 0 ? group[0]! : this.child.pid;
+    signalGroup(foreground, "SIGWINCH");
   }
 
   kill(): void {

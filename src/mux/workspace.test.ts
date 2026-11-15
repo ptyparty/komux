@@ -133,6 +133,10 @@ class FakeHost implements PaneHost {
   rememberTab(tab: RecentTab): void {
     this.recent = [tab, ...this.recent.filter((kept) => openedKey(kept) !== openedKey(tab))];
   }
+  redrawn: number[] = [];
+  redraw(id: number): void {
+    this.redrawn.push(id);
+  }
 }
 
 function key(spec: string): InputKey {
@@ -2161,6 +2165,7 @@ describe("review fixes", () => {
     press(workspace, "ctrl+space", "m", "m");
     expect(host.bindings).toHaveLength(1);
     expect(workspace.popup?.id).toBe(7);
+    expect(host.redrawn).toEqual([7, 7]);
     workspace.popupExited(7);
     press(workspace, "alt+m");
     expect(host.bindings).toHaveLength(2);

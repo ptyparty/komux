@@ -100,6 +100,7 @@ export interface PaneHost {
   recentTabs(): RecentTab[];
   openBinding(near: PaneId, binding: KeyBinding, key: string): void;
   rememberTab(tab: RecentTab): void;
+  redraw(id: PaneId): void;
 }
 
 export type InputKey = Key & { sequence: string };
@@ -243,6 +244,7 @@ export class Workspace {
     this.popups.unshift(popup!);
     const tab = this.tabs.findIndex((candidate) => candidate.id === popup!.tabId);
     if (tab >= 0) this.active = tab;
+    this.host.redraw(popup!.id);
     return true;
   }
 

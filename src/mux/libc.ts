@@ -5,6 +5,7 @@ const darwin = process.platform === "darwin";
 export const libcPath = darwin ? "libSystem.B.dylib" : "libc.so.6";
 
 export const TIOCSWINSZ = darwin ? 0x80087467 : 0x5414;
+export const TIOCGPGRP = darwin ? 0x40047477 : 0x540f;
 export const O_NONBLOCK = darwin ? 0x4 : 0o4000;
 export const EAGAIN = darwin ? 35 : 11;
 
