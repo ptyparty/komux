@@ -1,4 +1,5 @@
 import { summarizeToolInput } from "../hooks/hook.ts";
+import { countBackground, type Background } from "../mux/background.ts";
 
 export type Entry =
   | { kind: "user"; text: string }
@@ -30,6 +31,7 @@ export type StreamMessage = {
   is_error?: boolean;
   result?: string;
   request?: { subtype: string; tool_name?: string; input?: Record<string, unknown> };
+  tasks?: unknown;
 };
 
 export class Transcript {
@@ -38,6 +40,7 @@ export class Transcript {
   sessionId: string | undefined;
   model: string | undefined;
   mode: string | undefined;
+  background: Background | undefined;
   cost = 0;
   private streaming: TextEntry | undefined;
   private readonly unconfirmed: TextEntry[] = [];
@@ -115,6 +118,7 @@ export class Transcript {
           this.model = message.model;
           this.mode = message.permissionMode ?? this.mode;
         }
+        if (message.subtype === "background_tasks_changed") this.background = countBackground(message.tasks) ?? this.background;
         return;
       case "stream_event":
         return this.applyEvent(message.event);

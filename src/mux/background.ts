@@ -1,0 +1,26 @@
+export type Background = { agents: number; tasks: number };
+
+const agentKinds = new Set(["subagent", "local_agent", "teammate", "in_process_teammate", "cloud session", "remote_agent"]);
+const taskKinds = new Set(["shell", "local_bash", "workflow", "local_workflow", "MCP task", "mcp_task"]);
+
+export function countBackground(tasks: unknown): Background | undefined {
+  if (!Array.isArray(tasks)) return undefined;
+  const counts: Background = { agents: 0, tasks: 0 };
+  for (const task of tasks) {
+    if (!task || typeof task !== "object") continue;
+    const { type, task_type, ambient, subagent_type } = task as Record<string, unknown>;
+    const kind = typeof type === "string" ? type : task_type;
+    if (ambient === true || typeof kind !== "string" || subagent_type === "main-session") continue;
+    if (agentKinds.has(kind)) counts.agents++;
+    else if (taskKinds.has(kind)) counts.tasks++;
+  }
+  return counts;
+}
+
+export function hasBackground(background: Background | undefined): background is Background {
+  return background !== undefined && background.agents + background.tasks > 0;
+}
+
+export function sameBackground(a: Background | undefined, b: Background | undefined): boolean {
+  return (a?.agents ?? 0) === (b?.agents ?? 0) && (a?.tasks ?? 0) === (b?.tasks ?? 0);
+}

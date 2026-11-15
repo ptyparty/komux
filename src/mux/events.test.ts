@@ -42,6 +42,15 @@ describe("worldChanges", () => {
     expect(worldChanges(labelled, labelled)).toEqual([]);
   });
 
+  test("reports an agent's background work changing", () => {
+    const busy: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", background: { agents: 3, tasks: 0 } }] };
+    const done: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done" }] };
+    expect(worldChanges(world, busy)).toEqual([{ type: "agent.state", agent: busy.agents[0]! }]);
+    expect(worldChanges(busy, busy)).toEqual([]);
+    expect(worldChanges(busy, { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", background: { agents: 2, tasks: 0 } }] })).toHaveLength(1);
+    expect(worldChanges(busy, done)).toEqual([{ type: "agent.state", agent: done.agents[0]! }]);
+  });
+
   test("reports the layout and args a tab was opened with", () => {
     const review: World = { ...world, tabs: [{ ...tab, layout: "pr-review", args: { pr: "540", strand: "sc-1235" } }] };
     expect(worldChanges(world, review)).toEqual([{ type: "tab.changed", tab: review.tabs[0]! }]);

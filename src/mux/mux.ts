@@ -411,12 +411,13 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
         ...(tab.opened?.args ? { args: tab.opened.args } : {}),
       })),
       focus: workspace.tabs.length > 0 ? { tabId: workspace.tab.id, paneId: workspace.focused } : undefined,
-      agents: [...new Set([...workspace.agents.keys(), ...paneSessions.keys(), ...nativeClaudes.keys()])].flatMap((paneId) => {
+      agents: [...new Set([...workspace.agents.keys(), ...paneSessions.keys(), ...nativeClaudes.keys(), ...workspace.background.keys()])].flatMap((paneId) => {
         const tab = workspace.tabOf(paneId);
         if (!tab) return [];
         const state = workspace.agents.get(paneId) ?? "idle";
         const name = workspace.paneNames.get(paneId) ?? workspace.jobStatus(paneId)?.name;
-        return [{ paneId, tabId: tab.id, state, ...(asking.has(paneId) ? { asking: true } : {}), ...(name ? { name } : {}), ...(paneSessions.has(paneId) ? { sessionId: paneSessions.get(paneId) } : {}) }];
+        const background = workspace.background.get(paneId);
+        return [{ paneId, tabId: tab.id, state, ...(asking.has(paneId) ? { asking: true } : {}), ...(name ? { name } : {}), ...(paneSessions.has(paneId) ? { sessionId: paneSessions.get(paneId) } : {}), ...(background ? { background } : {}) }];
       }),
       jobs: workspace.jobs.filter((job) => tabIds.has(job.tabId)).map((job) => ({ id: job.id, tabId: job.tabId, name: job.name, state: job.state, code: job.code, agent: agentJobs.has(job.id), ...(job.startedBy === undefined ? {} : { startedBy: job.startedBy }) })),
       toasts: workspace.toasts().flatMap((toast): ToastFacts[] => {
@@ -532,9 +533,15 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           if (job?.dock && job.tabId === workspace.tab.id) refreshDock();
           return { ok: true };
         }
+        case "agent.background": {
+          const { paneId, agents, tasks } = request.params;
+          if (workspace.setBackground(paneId, { agents, tasks })) refresh();
+          return { ok: true };
+        }
         case "agent.activity": {
           const { paneId, text } = request.params;
-          workspace.activities.set(paneId, text);
+          if (text) workspace.activities.set(paneId, text);
+          else workspace.activities.delete(paneId);
           const job = workspace.jobStatus(paneId);
           if (job?.dock && job.tabId === workspace.tab.id) refreshDock();
           return { ok: true };
@@ -575,8 +582,9 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return { ok: true, result: { wasZoomed: was } };
         }
         case "agent.state": {
-          const { paneId, state, detail, sessionId, reply, toast, wakeup } = request.params;
+          const { paneId, state, detail, sessionId, reply, toast, wakeup, background } = request.params;
           if (sessionId) trackSession(paneId, sessionId, state === "clear");
+          if (background && state !== "clear") workspace.setBackground(paneId, background);
           const notify = workspace.setAgentState(paneId, state === "clear" ? undefined : state, reply, toast, wakeup);
           if (notify) {
             const where = workspace.tabOf(paneId)?.name ?? "komux";

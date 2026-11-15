@@ -48,6 +48,15 @@ describe("Transcript", () => {
     ]);
   });
 
+  test("keeps the latest count of background work", () => {
+    const transcript = feed(new Transcript(), init);
+    expect(transcript.background).toBeUndefined();
+    feed(transcript, { type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "a", task_type: "local_agent", description: "review" }, { task_id: "b", task_type: "local_bash", description: "test" }] });
+    expect(transcript.background).toEqual({ agents: 1, tasks: 1 });
+    feed(transcript, { type: "system", subtype: "background_tasks_changed", tasks: [] });
+    expect(transcript.background).toEqual({ agents: 0, tasks: 0 });
+  });
+
   test("subagent messages stay out of the transcript", () => {
     const transcript = feed(new Transcript(), init, { type: "assistant", parent_tool_use_id: "t1", message: { content: [{ type: "text", text: "inner" }] } });
     expect(transcript.entries).toEqual([]);

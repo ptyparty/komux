@@ -37,6 +37,16 @@ describe("komux hook", () => {
     expect(stateForEvent({ hook_event_name: "SessionStart" })).toBeUndefined();
   });
 
+  test("a turn end says how much background work is still running", () => {
+    const background_tasks = [
+      { id: "a1", type: "subagent", status: "running", description: "review" },
+      { id: "b1", type: "shell", status: "running", description: "build" },
+    ];
+    expect(stateForEvent({ hook_event_name: "Stop", last_assistant_message: "Started two", background_tasks })).toEqual({ state: "done", reply: "Started two", background: { agents: 1, tasks: 1 } });
+    expect(stateForEvent({ hook_event_name: "Stop", background_tasks: [] })).toEqual({ state: "done", background: { agents: 0, tasks: 0 } });
+    expect(stateForEvent({ hook_event_name: "Stop" })).not.toHaveProperty("background");
+  });
+
   test("a prompt that is a task notification starts a wakeup turn", () => {
     const prompt = (text: string) => stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: text });
     expect(prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")).toEqual({ state: "working", wakeup: true });

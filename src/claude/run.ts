@@ -17,6 +17,7 @@ import { freshArgs } from "./options.ts";
 import { SlashCompletion } from "./completion.ts";
 import { deliver, draftSocketPath } from "./inbox.ts";
 import type { Attachment } from "../mux/context.ts";
+import { sameBackground, type Background } from "../mux/background.ts";
 import { styled } from "../ui/styled.ts";
 import { DraftWatch } from "./draft.ts";
 
@@ -85,6 +86,7 @@ export async function runClaude(args: string[], options: { pick: boolean; prompt
   try {
     const report = activityReporter();
     const reportMode = modeReporter();
+    const reportBackground = backgroundReporter();
     inbox ??= await openInbox((text) => (deliverTo ? deliverTo(text) : queued.push(text)), {
       commands: () => session?.commands ?? [],
       mode: () => session?.transcript.mode,
@@ -114,6 +116,7 @@ export async function runClaude(args: string[], options: { pick: boolean; prompt
           view?.render();
           report(target.transcript.entries);
           reportMode(target.transcript.mode);
+          reportBackground(target.transcript.background);
         },
       });
       session = target;
@@ -220,19 +223,29 @@ export function latestActivity(entries: readonly Entry[]): string | undefined {
 function activityReporter(intervalMs = 250): (entries: readonly Entry[]) => void {
   const { KOMUX_SOCKET: control, KOMUX_PANE_ID: pane } = process.env;
   const paneId = Number(pane);
-  let sent: string | undefined;
-  let pending: string | undefined;
+  let sent = "";
+  let pending = "";
   let timer: Timer | undefined;
   const flush = () => {
     timer = undefined;
-    if (pending === undefined || pending === sent) return;
+    if (pending === sent) return;
     sent = pending;
     void sendControl(control!, { method: "agent.activity", params: { paneId, text: pending } }, 1000).catch(() => undefined);
   };
   return (entries) => {
     if (!control || !Number.isInteger(paneId)) return;
-    pending = latestActivity(entries);
+    pending = latestActivity(entries) ?? "";
     timer ??= setTimeout(flush, intervalMs);
+  };
+}
+
+function backgroundReporter(): (background: Background | undefined) => void {
+  let sent: Background | undefined;
+  return (background) => {
+    if (sameBackground(background, sent)) return;
+    sent = background;
+    const { agents = 0, tasks = 0 } = background ?? {};
+    void ownPaneControl((paneId) => ({ method: "agent.background", params: { paneId, agents, tasks } }));
   };
 }
 

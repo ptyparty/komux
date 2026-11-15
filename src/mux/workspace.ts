@@ -1,4 +1,5 @@
 import { addToFirstTabs, inPaneTabs, selectPaneTab, leaf, neighbor, paneIds, paneRects, paneTabSibling, removePane, splitPane, swapPanes, addPaneTab, type Axis, type Direction, type LayoutNode, type PaneId } from "./layout.ts";
+import { hasBackground, sameBackground, type Background } from "./background.ts";
 import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type DrawerSpec, type JobSpec, type KeyBinding, type KeyMode, type LayoutEntry, type LayoutSpec } from "./config.ts";
 import { keyName, leaderKey, lookup, showKey, type Binding, type Command, type Key, type Mode } from "./keymap.ts";
 import type { AppKeys } from "./context.ts";
@@ -128,6 +129,7 @@ export class Workspace {
   private readonly quieted = new Set<PaneId>();
   readonly wakeups = new Map<PaneId, number>();
   readonly activities = new Map<PaneId, string>();
+  readonly background = new Map<PaneId, Background>();
   readonly modes = new Map<PaneId, string>();
   readonly dormant = new Set<PaneId>();
   readonly jobTexts = new Map<PaneId, string>();
@@ -390,12 +392,14 @@ export class Workspace {
       this.beforeTurn.delete(id);
       this.quieted.delete(id);
       this.wakeups.delete(id);
+      this.background.delete(id);
       return false;
     }
     this.markAgent(id);
     const previous = this.agents.get(id);
     const busy = previous === "working" || previous === "waiting";
     if (state === "working" && wakeup && this.wakeups.has(id)) return false;
+    if (state === "working" && !busy) this.activities.delete(id);
     if (state === "working" && wakeup && !busy) {
       this.beforeTurn.set(id, previous);
       this.quieted.delete(id);
@@ -424,6 +428,13 @@ export class Workspace {
     const changed = previous !== state || wokeUp;
     this.agents.set(id, state);
     return changed && !watching && state !== "working";
+  }
+
+  setBackground(id: PaneId, background: Background): boolean {
+    if (!this.tabOf(id) || sameBackground(this.background.get(id), background)) return false;
+    if (hasBackground(background)) this.background.set(id, background);
+    else this.background.delete(id);
+    return true;
   }
 
   showLongWakeups(): void {
@@ -646,13 +657,14 @@ export class Workspace {
     if (index < 0) return;
     const tab = this.tabs[index]!;
     const name = job.name;
-    const [agent, reply, quiet, woken] = [this.agents.get(job.id), this.replies.get(job.id), this.quieted.has(job.id), this.wakeups.get(job.id)];
+    const [agent, reply, quiet, woken, background] = [this.agents.get(job.id), this.replies.get(job.id), this.quieted.has(job.id), this.wakeups.get(job.id), this.background.get(job.id)];
     const before = this.beforeTurn.has(job.id) ? { state: this.beforeTurn.get(job.id) } : undefined;
     this.forgetJob(job.id);
     if (agent) this.agents.set(job.id, agent);
     if (reply) this.replies.set(job.id, reply);
     if (quiet) this.quieted.add(job.id);
     if (woken !== undefined) this.wakeups.set(job.id, woken);
+    if (background) this.background.set(job.id, background);
     if (before) this.beforeTurn.set(job.id, before.state);
     this.host.untrackJob(job.id);
     this.paneNames.set(job.id, name);
@@ -1359,6 +1371,7 @@ export class Workspace {
     this.wakeups.delete(id);
     this.commands.delete(id);
     this.activities.delete(id);
+    this.background.delete(id);
     this.modes.delete(id);
     this.dormant.delete(id);
     this.jobTexts.delete(id);

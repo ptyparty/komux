@@ -1,6 +1,8 @@
 import { rmSync } from "node:fs";
 import { z } from "zod";
 
+const background = z.object({ agents: z.number().int().min(0), tasks: z.number().int().min(0) });
+
 export const controlRequest = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("popup.open"),
@@ -25,7 +27,7 @@ export const controlRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     method: z.literal("agent.state"),
-    params: z.object({ paneId: z.number().int(), state: z.enum(["working", "waiting", "done", "clear"]), detail: z.string().optional(), sessionId: z.string().min(1).optional(), reply: z.string().optional(), toast: z.enum(["brief", "none"]).optional(), wakeup: z.boolean().optional() }),
+    params: z.object({ paneId: z.number().int(), state: z.enum(["working", "waiting", "done", "clear"]), detail: z.string().optional(), sessionId: z.string().min(1).optional(), reply: z.string().optional(), toast: z.enum(["brief", "none"]).optional(), wakeup: z.boolean().optional(), background: background.optional() }),
   }),
   z.object({
     method: z.literal("pane.open"),
@@ -50,6 +52,7 @@ export const controlRequest = z.discriminatedUnion("method", [
   z.object({ method: z.literal("agent.session"), params: z.object({ paneId: z.number().int(), sessionId: z.string().min(1) }) }),
   z.object({ method: z.literal("claude.sessions") }),
   z.object({ method: z.literal("agent.activity"), params: z.object({ paneId: z.number().int(), text: z.string() }) }),
+  z.object({ method: z.literal("agent.background"), params: background.extend({ paneId: z.number().int() }) }),
   z.object({ method: z.literal("agent.mode"), params: z.object({ paneId: z.number().int(), mode: z.string() }) }),
   z.object({ method: z.literal("agent.command"), params: z.object({ paneId: z.number().int(), command: z.string(), background: z.boolean() }) }),
   z.object({ method: z.literal("pane.focus"), params: z.object({ paneId: z.number().int(), closing: z.number().int().optional(), onlyJob: z.boolean().optional() }) }),

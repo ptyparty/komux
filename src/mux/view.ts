@@ -275,8 +275,9 @@ export class MuxView {
         const textRoom = Math.max(room - Bun.stringWidth(modeLabel) - Bun.stringWidth(wakeup), 1);
         const activity = this.workspace.dormant.has(job.id) ? "not started  ·  Alt c to talk" : state === "working" || wakingUp ? this.workspace.activities.get(job.id) : undefined;
         const look = this.agentLook(job.id, state);
-        const text = activity ? fit(activity, textRoom) : reply ? firstLine(reply.text, textRoom) : fit(look.label, textRoom);
-        return [fg(look.color)(` ${look.badge} `), bold(fg(look.color)(name)), fg(theme.muted)(`  ${modeLabel}`), fg(activity ? theme.muted : theme.text)(text), fg(theme.muted)(wakeup)];
+        const shown = dockedAgentText(state, activity, reply?.text);
+        const text = shown?.live ? fit(shown.text, textRoom) : shown ? firstLine(shown.text, textRoom) : fit(look.label, textRoom);
+        return [fg(look.color)(` ${look.badge} `), bold(fg(look.color)(name)), fg(theme.muted)(`  ${modeLabel}`), fg(shown?.live ? theme.muted : theme.text)(text), fg(theme.muted)(wakeup)];
       }
       const line = this.workspace.jobTexts.get(job.id) ?? (this.actions.jobLine(job.id) || (job.state === "running" ? "no output yet" : jobDetail(job, Date.now())));
       const shown = fit(line, room);
@@ -619,6 +620,12 @@ function hintParts(list: Hint[]): Part[] {
 function closedAge(ms: number): string {
   const label = age(ms);
   return label === "1d ago" ? "yesterday" : label === "just now" ? "closed just now" : `${label}`;
+}
+
+export function dockedAgentText(state: AgentState | undefined, activity: string | undefined, reply: string | undefined): { text: string; live: boolean } | undefined {
+  if (activity) return { text: activity, live: true };
+  if (reply !== undefined && state !== "working") return { text: reply, live: false };
+  return undefined;
 }
 
 function awaitingLabel(jobs: number): string {

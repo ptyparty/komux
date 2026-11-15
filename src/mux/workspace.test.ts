@@ -977,6 +977,34 @@ describe("Workspace", () => {
       expect(workspace.setAgentState(99, "done")).toBe(false);
     });
 
+    test("background work is kept until the agent says it changed or goes away", () => {
+      const workspace = twoTabs();
+      workspace.setAgentState(1, "done", "Started three agents");
+      expect(workspace.setBackground(1, { agents: 3, tasks: 0 })).toBe(true);
+      expect(workspace.setBackground(1, { agents: 3, tasks: 0 })).toBe(false);
+      workspace.setAgentState(1, "working");
+      expect(workspace.background.get(1)).toEqual({ agents: 3, tasks: 0 });
+      expect(workspace.setBackground(1, { agents: 0, tasks: 0 })).toBe(true);
+      expect(workspace.background.has(1)).toBe(false);
+      workspace.setBackground(1, { agents: 1, tasks: 1 });
+      workspace.setAgentState(1, undefined);
+      expect(workspace.background.has(1)).toBe(false);
+      expect(workspace.setBackground(99, { agents: 1, tasks: 0 })).toBe(false);
+    });
+
+    test("a new turn forgets the last turn's activity", () => {
+      const workspace = twoTabs();
+      workspace.setAgentState(1, "working");
+      workspace.activities.set(1, "▸ Bash  bun test");
+      workspace.setAgentState(1, "done", "All green");
+      expect(workspace.activities.get(1)).toBe("▸ Bash  bun test");
+      workspace.setAgentState(1, "working");
+      expect(workspace.activities.has(1)).toBe(false);
+      workspace.activities.set(1, "Reading the plan");
+      workspace.setAgentState(1, "working");
+      expect(workspace.activities.get(1)).toBe("Reading the plan");
+    });
+
     test("Alt+a jumps to waiting agents first, then done ones, and typing clears done", () => {
       const workspace = twoTabs();
       workspace.setAgentState(1, "done");
