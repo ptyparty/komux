@@ -1,6 +1,6 @@
 import type { CliRenderer, KeyEvent } from "@opentui/core";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, ftruncateSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, ftruncateSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDir, runtimeDir } from "../private-dir.ts";
 import { writeLog } from "../log.ts";
@@ -48,6 +48,8 @@ export type Mux = {
   setClients: (count: number) => void;
   shutdown: () => void;
 };
+
+const restartWaitMs = 10_000;
 
 export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
   renderer.setBackgroundColor(theme.background);
@@ -340,6 +342,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       if (jobTails.has(id)) jobTails.set(id, new LineTail());
       panes.get(id)?.rerun();
     },
+    stop: (id) => panes.get(id)?.kill(),
     replaceWithShell: (id) => panes.get(id)?.replaceWithShell(),
     projects: () => findProjects(options.config.projects.roots),
     destroy: destroyPane,
@@ -649,11 +652,13 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           const job = workspace.findJob(near, name);
           const log = job && jobLogs.get(job.id)?.path;
           if (!job) {
+            if (/^#\d+$/.test(name)) return { ok: false, error: `no job ${name}` };
             const names = [...new Set(workspace.tabJobs(workspace.tabOf(near) ?? workspace.tab).map((candidate) => candidate.name))];
-            return { ok: false, error: `no job named "${name}"${names.length > 0 ? `; this tab's jobs are ${names.map((known) => `"${known}"`).join(", ")}` : " in this tab"}` };
+            const known = names.length > 0 ? `; this tab's jobs are ${names.map((known) => `"${known}"`).join(", ")}` : "";
+            return { ok: false, error: `no job named "${name}" in this tab${known}. Other tabs' jobs are only found by id, as #ID` };
           }
-          if (!log) return { ok: false, error: `"${job.name}" has no output to read` };
-          return { ok: true, result: { jobId: job.id, name: job.name, log, state: job.state, code: job.code ?? null } };
+          const size = log ? fstatSync(jobLogs.get(job.id)!.fd).size : undefined;
+          return { ok: true, result: { jobId: job.id, name: job.name, state: job.state, code: job.code ?? null, ...(log ? { log, size } : {}) } };
         }
         case "job.status": {
           const job = workspace.jobStatus(request.params.jobId);
@@ -665,6 +670,19 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           }
           if (!job) return { ok: false, error: `job ${request.params.jobId} was closed` };
           return { ok: true, result: { state: job.state, code: job.code ?? null } };
+        }
+        case "job.restart": {
+          const { jobId } = request.params;
+          const before = workspace.jobStatus(jobId)?.started;
+          const error = workspace.restartJob(jobId);
+          refresh();
+          if (error) return { ok: false, error };
+          return (async (): Promise<ControlResponse> => {
+            for (let waited = 0; workspace.jobStatus(jobId)?.started === before && waited < restartWaitMs; waited += 50) await Bun.sleep(50);
+            const job = workspace.jobStatus(jobId);
+            if (!job) return { ok: false, error: `job ${jobId} was closed while restarting` };
+            return job.started === before ? { ok: false, error: `"${job.name}" hasn't stopped yet; it runs again once it does` } : { ok: true };
+          })();
         }
         case "job.stop":
           if (!workspace.jobStatus(request.params.jobId)) return { ok: false, error: `job ${request.params.jobId} was closed` };
@@ -678,6 +696,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
             nativeClaudes.delete(paneId);
             workspace.markAgent(paneId, false);
             workspace.modes.delete(paneId);
+            workspace.background.delete(paneId);
           } else {
             nativeClaudes.set(paneId, socket);
             workspace.markAgent(paneId);

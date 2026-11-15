@@ -49,6 +49,7 @@ export const controlRequest = z.discriminatedUnion("method", [
   z.object({ method: z.literal("job.status"), params: z.object({ jobId: z.number().int() }) }),
   z.object({ method: z.literal("job.find"), params: z.object({ near: z.number().int(), name: z.string().min(1) }) }),
   z.object({ method: z.literal("job.stop"), params: z.object({ jobId: z.number().int() }) }),
+  z.object({ method: z.literal("job.restart"), params: z.object({ jobId: z.number().int() }) }),
   z.object({ method: z.literal("agent.session"), params: z.object({ paneId: z.number().int(), sessionId: z.string().min(1) }) }),
   z.object({ method: z.literal("claude.sessions") }),
   z.object({ method: z.literal("agent.activity"), params: z.object({ paneId: z.number().int(), text: z.string() }) }),
@@ -85,7 +86,13 @@ export const controlRequest = z.discriminatedUnion("method", [
 
 export type ControlRequest = z.infer<typeof controlRequest>;
 export type QuietToast = NonNullable<Extract<ControlRequest, { method: "agent.state" }>["params"]["toast"]>;
-export type ControlResponse = { ok: true; result?: unknown } | { ok: false; error: string };
+export type ControlResponse = { ok: true; result?: unknown } | { ok: false; error: string; unknownMethod?: true };
+
+const knownMethods: ReadonlySet<string> = new Set(controlRequest.options.map((option) => option.shape.method.value));
+
+export function isUnknownMethod(response: ControlResponse): boolean {
+  return !response.ok && (response.unknownMethod === true || response.error.includes("Invalid discriminator"));
+}
 export type ControlHandler = (request: ControlRequest) => ControlResponse | Promise<ControlResponse>;
 
 export class ControlError extends Error {}
@@ -151,6 +158,8 @@ async function respond(line: string, handler: ControlHandler): Promise<ControlRe
   } catch {
     return { ok: false, error: "request is not valid JSON" };
   }
+  const method = (json as { method?: unknown } | null)?.method;
+  if (typeof method !== "string" || !knownMethods.has(method)) return { ok: false, error: `unknown method ${JSON.stringify(method ?? null)}`, unknownMethod: true };
   const parsed = controlRequest.safeParse(json);
   if (!parsed.success) return { ok: false, error: z.prettifyError(parsed.error) };
   try {

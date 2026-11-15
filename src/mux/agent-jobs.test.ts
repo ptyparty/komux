@@ -23,6 +23,8 @@ describe("agent job commands", () => {
     expect(refused("./scripts/up & docker run --detach redis", true)).toBeUndefined();
     const running = [{ name: "Start Merlot", command: ["bash", "-c", "cd /w && ./scripts/up"] }];
     expect(refused("./scripts/up", true, running)).toContain('already running as the job "Start Merlot"');
+    expect(refused("./scripts/up", true, running)).toContain("komux job restart 'Start Merlot'");
+    expect(refused("./scripts/up", true, running)).toContain("komux job stop 'Start Merlot'");
     expect(refused("./scripts/build && ./scripts/up", true, running)).toContain('already running as the job "Start Merlot"');
     expect(refused("./scripts/build", true, running)).toBeUndefined();
   });

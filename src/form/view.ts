@@ -115,13 +115,13 @@ class FormView {
     this.syncFocus();
     this.syncHints();
     if (this.controller.result) this.finish(this.controller.result);
-    if (this.controller.laterRequested) {
-      this.controller.laterRequested = false;
-      void Promise.resolve(this.onLater?.() ?? false).then(
-        (hidden) => hidden || this.finish({ status: "cancelled" }),
-        () => this.finish({ status: "cancelled" }),
-      );
-    }
+  }
+
+  private later(): void {
+    void Promise.resolve(this.onLater?.() ?? false).then(
+      (hidden) => hidden || this.finish({ status: "cancelled" }),
+      () => this.finish({ status: "cancelled" }),
+    );
   }
 
   private get escape(): EscapeMeans {
@@ -142,6 +142,7 @@ class FormView {
     const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.escape);
     if (!action) return this.page(key);
     key.preventDefault();
+    if (action.type === "later" && focused.kind !== "deferReason") return this.later();
     for (const view of this.views.values()) view.flush();
     if (this.deferReason.plainText !== this.controller.deferReason) this.controller.dispatch({ type: "setDeferReason", value: this.deferReason.plainText });
     this.controller.dispatch(action);

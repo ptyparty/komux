@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { popupEscape } from "../ask/ask.ts";
+import { popupHider } from "../ask/ask.ts";
 import { AskStore } from "../ask/store.ts";
 import { decidePermission } from "../claude/permissions.ts";
 import { serveControl, type ControlRequest } from "../mux/control.ts";
@@ -222,8 +222,7 @@ describe("komux hook", () => {
         const command = request.params.command;
         const askId = command[command.indexOf("--ask") + 1]!;
         const store = new AskStore(command[command.indexOf("--asks-dir") + 1]!);
-        const { spec, hide } = popupEscape(await store.spec(askId), { KOMUX_SOCKET: socket, KOMUX_PANE_ID: "40" });
-        expect(spec.escape).toBe("later");
+        const hide = popupHider(await store.spec(askId), { KOMUX_SOCKET: socket, KOMUX_PANE_ID: "40" });
         setTimeout(() => hide!(), 10);
         setTimeout(() => store.complete(askId, { status: "submitted", values: { decision: "allow" } }), 80);
       }
@@ -249,8 +248,9 @@ describe("komux hook", () => {
     expect(permissionForm(bash).escape).toBe("later");
     expect(planForm("# Plan").escape).toBe("later");
     expect(questionForm([{ question: "Tea?", options: [{ label: "Yes" }] }]).escape).toBe("later");
-    expect(popupEscape(permissionForm(bash), {})).toEqual({ spec: { ...permissionForm(bash), escape: "cancel" } });
-    expect(popupEscape({ title: "Hi", elements: [] }, { KOMUX_SOCKET: "/s", KOMUX_PANE_ID: "1" })).toEqual({ spec: { title: "Hi", elements: [] } });
+    expect(popupHider(permissionForm(bash), {})).toBeUndefined();
+    expect(popupHider({ title: "Hi", elements: [] }, { KOMUX_SOCKET: "/s", KOMUX_PANE_ID: "1" })).toBeUndefined();
+    expect(popupHider(permissionForm(bash), { KOMUX_SOCKET: "/s", KOMUX_PANE_ID: "1" })).toBeFunction();
   });
 
   test("native komux Claude sessions answer their own permission requests and questions", async () => {

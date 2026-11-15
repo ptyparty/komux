@@ -57,8 +57,8 @@ export async function answer(store: AskStore, id: string): Promise<AskStatus> {
     (status) => status.status !== "pending" && answered.abort(),
     () => {},
   );
-  const { spec, hide } = popupEscape(await store.spec(id), process.env);
-  const result = await showForm(spec, () => store.complete(id, { status: "cancelled" }), answered.signal, hide);
+  const spec = await store.spec(id);
+  const result = await showForm(spec, () => store.complete(id, { status: "cancelled" }), answered.signal, popupHider(spec, process.env));
   done.abort();
   if (answered.signal.aborted) return store.status(id);
   if (await store.complete(id, result)) return result;
@@ -66,17 +66,14 @@ export async function answer(store: AskStore, id: string): Promise<AskStatus> {
   return notice(`Your answer was not recorded: this question was already ${recorded.status} in another window.`, recorded);
 }
 
-export function popupEscape(spec: FormSpec, env: Record<string, string | undefined>): { spec: FormSpec; hide?: () => Promise<boolean> } {
-  if (spec.escape !== "later") return { spec };
-  const popup = askOwner(env);
-  if (!popup) return { spec: { ...spec, escape: "cancel" } };
-  return {
-    spec,
-    hide: () => sendControl(popup.socket, { method: "popup.hide", params: { paneId: popup.paneId } }, 1000).then(
+export function popupHider(spec: FormSpec, env: Record<string, string | undefined>): (() => Promise<boolean>) | undefined {
+  const popup = spec.escape === "later" ? askOwner(env) : undefined;
+  if (!popup) return undefined;
+  return () =>
+    sendControl(popup.socket, { method: "popup.hide", params: { paneId: popup.paneId } }, 1000).then(
       (response) => response.ok,
       () => false,
-    ),
-  };
+    );
 }
 
 async function notice(message: string, status: AskStatus): Promise<AskStatus> {

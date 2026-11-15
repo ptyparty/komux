@@ -90,6 +90,10 @@ class FakeHost implements PaneHost {
     this.reruns.push(id);
     this.held.delete(id);
   }
+  stopped: number[] = [];
+  stop(id: number): void {
+    this.stopped.push(id);
+  }
   replaceWithShell(id: number): void {
     this.shells.push(id);
     this.held.delete(id);
@@ -1873,15 +1877,38 @@ describe("Workspace", () => {
     expect(workspace.hiddenAsks()).toEqual([]);
   });
 
-  test("a job is found by name, in this tab first and running first, or by id", () => {
+  test("a job is found by name in the caller's tab, running first, or anywhere by #id", () => {
     const workspace = new Workspace(new FakeHost());
     const near = workspace.focused;
     const old = workspace.runJob(near, ["old"], "stack")!;
     workspace.jobFinished(old, 1);
     const stack = workspace.runJob(near, ["up"], "stack")!;
     expect(workspace.findJob(near, "stack")?.id).toBe(stack);
-    expect(workspace.findJob(near, String(old))?.id).toBe(old);
+    expect(workspace.findJob(near, `#${old}`)?.id).toBe(old);
+    expect(workspace.findJob(near, String(old))).toBeUndefined();
     expect(workspace.findJob(near, "missing")).toBeUndefined();
+    press(workspace, "ctrl+space", "t", "c");
+    const elsewhere = workspace.focused;
+    expect(workspace.findJob(elsewhere, "stack")).toBeUndefined();
+    expect(workspace.findJob(elsewhere, `#${stack}`)?.id).toBe(stack);
+  });
+
+  test("restarting a running job stops it and runs it again once it exits; a finished one runs again at once", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host);
+    const near = workspace.focused;
+    const stack = workspace.runJob(near, ["up"], "stack")!;
+    workspace.setBackground(stack, { agents: 1, tasks: 0 });
+    expect(workspace.restartJob(stack)).toBeUndefined();
+    expect([host.stopped, host.reruns]).toEqual([[stack], []]);
+    workspace.jobFinished(stack, 143);
+    expect(host.reruns).toEqual([stack]);
+    expect(workspace.jobStatus(stack)?.state).toBe("running");
+    expect(workspace.background.has(stack)).toBe(false);
+    workspace.jobFinished(stack, 0);
+    expect(workspace.restartJob(stack)).toBeUndefined();
+    expect(host.reruns).toEqual([stack, stack]);
+    expect(workspace.restartJob(9999)).toBe("job 9999 was closed");
   });
 
   test("a question that hides itself stays pending with its badge, and Alt j or Alt a brings it back", () => {

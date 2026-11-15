@@ -46,7 +46,8 @@ export function keyHints(focused: Focusable, escape: EscapeMeans = "cancel"): Ke
   const hints = focusHints(focused);
   if (focused.kind === "deferReason") return [...hints, { keys: "Esc", action: "back" }];
   const move = hints.some((hint) => hint.keys === "Tab") ? [] : [{ keys: "Tab/⇧Tab", action: "move" }];
-  return [...hints, ...move, { keys: "^S", action: "submit" }, { keys: "Esc", action: escape }];
+  const handBack = escape === "later" ? [{ keys: "^C", action: "to Claude" }] : [];
+  return [...hints, ...move, { keys: "^S", action: "submit" }, { keys: "Esc", action: escape }, ...handBack];
 }
 
 function modeKeys(focused: Focusable, position?: EditorPosition): Record<string, FormAction> {

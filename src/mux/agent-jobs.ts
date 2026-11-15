@@ -23,7 +23,10 @@ export function refuseAgentCommand(patterns: string[], command: string, backgrou
     if (!background) return `${pattern} must run in the background. ${howTo}`;
     if (words.slice(1).some((word) => word === "--detach" || word.startsWith("--detach="))) return `Drop --detach from ${pattern}. ${howTo}`;
     const already = running.find((job) => job.command !== undefined && simpleCommands(job.command.map(quote).join(" ")).some((job) => runs(job[0]!, pattern)));
-    if (already) return `${pattern} is already running as the job "${already.name}" in this tab. Stop that job first, or restart parts of it, rather than starting another.`;
+    if (already) {
+      const job = quote(already.name);
+      return `${pattern} is already running as the job "${already.name}" in this tab, so don't start another. To start it over, run \`komux job restart ${job}\` and then \`komux job wait ${job} --until PATTERN --timeout 9m\`; to stop it, \`komux job stop ${job}\`. Or restart just the part you changed, such as one service, with \`komux job wait ${job} --new --until PATTERN --timeout 9m &\` started before it.`;
+    }
   }
   return undefined;
 }

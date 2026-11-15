@@ -8,7 +8,7 @@ import { AskStore, UnknownAskError } from "./ask/store.ts";
 import { UnsafeDirectoryError } from "./private-dir.ts";
 import { formSpec, parseFormSpec, type FormSpec } from "./form/schema.ts";
 import { runHook, waitForAnswers } from "./hooks/hook.ts";
-import { sendControl } from "./mux/control.ts";
+import { isUnknownMethod, sendControl } from "./mux/control.ts";
 import { formatDuration, JobLogLines, parseDuration, waitForLine, type JobProgress } from "./mux/job-wait.ts";
 import type { ReplyChoice } from "./mux/peek.ts";
 import { ScriptLaunchError, UnknownScriptError } from "./script/store.ts";
@@ -46,7 +46,13 @@ Usage:
       Wait until a line of the job's output matches the regular expression PATTERN, and print that line.
       Output from before the wait counts, and says so; with --new, only output printed after the wait
       starts counts, such as after restarting part of a stack. Exits 1 if the job ends first, and 124
-      after --timeout (such as 90s, 15m or 1h; none by default). NAME is the job's name or id.
+      after --timeout (such as 90s, 9m or 1h; none by default). An agent's Bash tool stops waiting
+      after its own timeout, at most 600000ms, so agents pass 9m and set that Bash timeout.
+  komux job stop NAME
+      Stop the job and close it.
+  komux job restart NAME
+      Stop the job if it is running, and run its command again in the same job.
+      NAME is a job's name in this tab, or #ID for any job by its id.
   komux script run FILE.ts|- [--input JSON] [--name NAME] [--show] [--dock] [--wait] [--timeout SECONDS]
       From inside a pane, run a TypeScript program as a job in a sandbox that can only draw komux panels,
       ask questions, toast, and set dock and tray text. It can't run commands, touch files or reach the network.
@@ -542,16 +548,17 @@ function jsonArg(text: string, what: string): unknown {
   }
 }
 
-type Control = (request: Parameters<typeof sendControl>[1]) => Promise<unknown>;
+type Control = (request: Parameters<typeof sendControl>[1], timeoutMs?: number) => Promise<unknown>;
 
 function paneControl(command: string): { control: Control; near: number; socket: string } {
   const socket = process.env.KOMUX_SOCKET;
   const near = Number(process.env.KOMUX_PANE_ID);
   if (!socket || !process.env.KOMUX_PANE_ID || !Number.isInteger(near)) throw new UsageError(`komux job ${command} works from inside a komux pane`);
-  const control: Control = async (request) => {
-    const response = await sendControl(socket, request).catch((error: Error) => {
+  const control: Control = async (request, timeoutMs) => {
+    const response = await sendControl(socket, request, timeoutMs).catch((error: Error) => {
       throw new SessionError(error.message);
     });
+    if (isUnknownMethod(response)) throw new SessionError(`This komux server is older than \`komux job ${command}\`; restart komux to use it.`);
     if (!response.ok) throw new SessionError(response.error);
     return response.result;
   };
@@ -561,6 +568,7 @@ function paneControl(command: string): { control: Control; near: number; socket:
 async function jobCommand(args: string[]): Promise<void> {
   const [subcommand, ...rest] = args;
   if (subcommand === "wait") return jobWaitCommand(rest);
+  if (subcommand === "stop" || subcommand === "restart") return jobControlCommand(subcommand, rest);
   if (subcommand !== "run") throw new UsageError(`unknown job command ${subcommand ?? ""}`.trim());
   const { values, positionals } = parse(rest, { name: { type: "string" }, wait: { type: "boolean" } });
   if (positionals.length === 0) throw new UsageError("missing the command to run as a job");
@@ -568,8 +576,8 @@ async function jobCommand(args: string[]): Promise<void> {
   const { jobId, log } = (await control({ method: "job.run", params: { command: positionals, near, name: values.name, cwd: process.cwd(), env: definedEnv(), awaited: values.wait === true } })) as { jobId: number; log: string };
   if (!values.wait) {
     console.log(jobId);
-    const name = shellQuote([values.name ?? String(jobId)]);
-    console.error(`Started the job ${name} in komux; it keeps running after this command returns.\nTo wait until it is ready: komux job wait ${name} --until 'PATTERN' --timeout 10m`);
+    const name = shellQuote([values.name ?? `#${jobId}`]);
+    console.error(`Started the job ${name} in komux; it keeps running after this command returns.\nTo wait until it is ready: komux job wait ${name} --until 'PATTERN' --timeout 9m, with the Bash tool's timeout set to 600000.`);
     return;
   }
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
@@ -589,6 +597,21 @@ async function jobCommand(args: string[]): Promise<void> {
   }
 }
 
+async function jobControlCommand(subcommand: "stop" | "restart", args: string[]): Promise<void> {
+  const { positionals } = parse(args, {});
+  const [name] = positionals;
+  if (!name || positionals.length > 1) throw new UsageError(`komux job ${subcommand} takes one job name`);
+  const { control, near } = paneControl(subcommand);
+  const found = (await control({ method: "job.find", params: { near, name } })) as { jobId: number; name: string };
+  if (subcommand === "stop") {
+    await control({ method: "job.stop", params: { jobId: found.jobId } });
+    console.error(`Stopped the job "${found.name}".`);
+    return;
+  }
+  await control({ method: "job.restart", params: { jobId: found.jobId } }, 15_000);
+  console.error(`Restarted the job "${found.name}"; its output starts afresh. To wait until it is ready: komux job wait ${shellQuote([found.name])} --until 'PATTERN' --timeout 9m`);
+}
+
 async function jobWaitCommand(args: string[]): Promise<void> {
   const { values, positionals } = parse(args, { until: { type: "string" }, timeout: { type: "string" }, new: { type: "boolean" } });
   const [name] = positionals;
@@ -601,15 +624,11 @@ async function jobWaitCommand(args: string[]): Promise<void> {
     throw new UsageError(`--until is not a valid regular expression: ${(error as Error).message}`);
   }
   const timeoutMs = values.timeout === undefined ? undefined : parseDuration(values.timeout);
-  if (timeoutMs === undefined && values.timeout !== undefined) throw new UsageError("--timeout takes a duration such as 90s, 15m or 1h");
+  if (timeoutMs === undefined && values.timeout !== undefined) throw new UsageError("--timeout takes a duration such as 90s, 9m or 1h");
   const { control, near } = paneControl("wait");
-  let found: { jobId: number; name: string; log: string };
-  try {
-    found = (await control({ method: "job.find", params: { near, name } })) as typeof found;
-  } catch (error) {
-    if (error instanceof SessionError && error.message.includes("Invalid discriminator")) throw new SessionError("This komux server is older than `komux job wait`; restart komux to use it.");
-    throw error;
-  }
+  const found = (await control({ method: "job.find", params: { near, name } })) as { jobId: number; name: string; log?: string; size?: number };
+  if (!found.log) throw new SessionError(`"${found.name}" has no output to read`);
+  const log = found.log;
   const progress = async (): Promise<JobProgress> => {
     for (let failures = 0; ; failures++) {
       try {
@@ -623,7 +642,7 @@ async function jobWaitCommand(args: string[]): Promise<void> {
       }
     }
   };
-  const outcome = await waitForLine(pattern, new JobLogLines(found.log, values.new ? "end" : "start"), progress, { timeoutMs });
+  const outcome = await waitForLine(pattern, new JobLogLines(log, values.new ? (found.size ?? "end") : "start"), progress, { timeoutMs });
   const job = `"${found.name}"`;
   const lastLines = (tail: string[]) => (tail.length > 0 ? `\nIts last lines:\n${tail.join("\n")}` : "");
   switch (outcome.kind) {

@@ -9,8 +9,11 @@ describe("background work", () => {
       { id: "b1", type: "shell", status: "running", description: "bun test", command: "bun test" },
       { id: "m1", type: "monitor", status: "running", description: "watch CI" },
       { id: "d1", type: "dream", status: "running", description: "" },
+      { id: "a3", type: "subagent", status: "completed", description: "done already" },
+      { id: "b2", type: "shell", status: "killed", description: "stopped" },
+      { id: "a4", type: "subagent", status: "pending", description: "about to start" },
     ];
-    expect(countBackground(tasks)).toEqual({ agents: 2, tasks: 1 });
+    expect(countBackground(tasks)).toEqual({ agents: 3, tasks: 1 });
     expect(countBackground([])).toEqual({ agents: 0, tasks: 0 });
     expect(countBackground(undefined)).toBeUndefined();
   });

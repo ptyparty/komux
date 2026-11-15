@@ -91,6 +91,7 @@ export interface PaneHost {
   closePopup(id: PaneId): void;
   isHeld(id: PaneId): boolean;
   rerun(id: PaneId): void;
+  stop(id: PaneId): void;
   replaceWithShell(id: PaneId): void;
   cwd(id: PaneId): string | undefined;
   screen(): { cols: number; rows: number };
@@ -130,6 +131,7 @@ export class Workspace {
   readonly wakeups = new Map<PaneId, number>();
   readonly activities = new Map<PaneId, string>();
   readonly background = new Map<PaneId, Background>();
+  private readonly restarting = new Set<PaneId>();
   readonly modes = new Map<PaneId, string>();
   readonly dormant = new Set<PaneId>();
   readonly jobTexts = new Map<PaneId, string>();
@@ -576,11 +578,26 @@ export class Workspace {
   }
 
   findJob(near: PaneId, name: string): Job | undefined {
-    const byId = /^\d+$/.test(name) ? this.jobStatus(Number(name)) : undefined;
-    if (byId) return byId;
-    const here = this.tabOf(near)?.id;
-    const rank = (job: Job) => (job.tabId === here ? 2 : 0) + (job.state === "running" ? 1 : 0);
-    return this.jobs.filter((job) => job.name === name).sort((a, b) => rank(b) - rank(a) || b.started - a.started)[0];
+    const id = /^#(\d+)$/.exec(name)?.[1];
+    if (id !== undefined) return this.jobStatus(Number(id));
+    const here = this.tabOf(near);
+    if (!here) return undefined;
+    return this.tabJobs(here)
+      .filter((job) => job.name === name)
+      .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || b.started - a.started)[0];
+  }
+
+  restartJob(id: PaneId): string | undefined {
+    const job = this.jobStatus(id);
+    if (!job) return `job ${id} was closed`;
+    if (!job.command) return `"${job.name}" wasn't started from a command, so it can't restart`;
+    if (job.state !== "running") {
+      this.rerunJob(job);
+      return undefined;
+    }
+    this.restarting.add(id);
+    this.host.stop(id);
+    return undefined;
   }
 
   awaitedJobs(id: PaneId): number {
@@ -591,6 +608,7 @@ export class Workspace {
     const job = this.jobs.find((candidate) => candidate.id === id);
     if (!job || job.state !== "running") return;
     Object.assign(job, { state: code === 0 ? "succeeded" : "failed", code, finished: this.now(), seen: this.popup?.id === id });
+    if (this.restarting.delete(id)) return this.rerunJob(job);
     this.pruneFinishedJobs(job.tabId);
   }
 
@@ -648,6 +666,7 @@ export class Workspace {
     }
     this.host.rerun(job.id);
     this.modes.delete(job.id);
+    this.background.delete(job.id);
     for (const started of this.jobs) if (started.startedBy === job.id) started.startedBy = undefined;
     Object.assign(job, { state: "running", code: undefined, started: this.now(), finished: undefined, seen: false, agent: false });
   }
@@ -1372,6 +1391,7 @@ export class Workspace {
     this.commands.delete(id);
     this.activities.delete(id);
     this.background.delete(id);
+    this.restarting.delete(id);
     this.modes.delete(id);
     this.dormant.delete(id);
     this.jobTexts.delete(id);

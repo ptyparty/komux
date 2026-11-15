@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ControlError, controlRequest, sendControl, serveControl, type ControlRequest } from "./control.ts";
+import { ControlError, controlRequest, isUnknownMethod, sendControl, serveControl, type ControlRequest } from "./control.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "komux-control-"));
 const path = join(dir, "mux.sock");
@@ -48,6 +48,17 @@ describe("control socket", () => {
     }).stop;
     const response = await sendControl(path, { method: "popup.open", params: { title: "x", command: [] } } as ControlRequest);
     expect(response.ok).toBe(false);
+  });
+
+  test("a method this server doesn't know is answered as unknown, so callers can tell an older komux", async () => {
+    stop = serveControl(path, () => {
+      throw new Error("should not be called");
+    }).stop;
+    const response = await sendControl(path, { method: "job.teleport", params: {} } as unknown as ControlRequest);
+    expect(response).toEqual({ ok: false, error: 'unknown method "job.teleport"', unknownMethod: true });
+    expect(isUnknownMethod(response)).toBe(true);
+    expect(isUnknownMethod({ ok: false, error: "✖ Invalid discriminator value" })).toBe(true);
+    expect(isUnknownMethod(await sendControl(path, { method: "popup.open", params: { title: "x", command: [] } } as ControlRequest))).toBe(false);
   });
 
   test("handler errors come back as failed responses", async () => {

@@ -1,6 +1,6 @@
 export class LogGoneError extends Error {}
 
-export type LogStart = "start" | "end";
+export type LogStart = "start" | "end" | number;
 
 const defaultTailBytes = 4_000_000;
 
@@ -55,6 +55,7 @@ export class JobLogLines {
   private position(size: number): void {
     this.positioned = true;
     if (this.from === "end") this.offset = size;
+    else if (typeof this.from === "number") this.offset = this.from;
     else if (size > this.tailBytes) {
       this.offset = size - this.tailBytes;
       this.dropFirst = true;

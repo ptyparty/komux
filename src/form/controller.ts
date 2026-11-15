@@ -71,7 +71,6 @@ export class FormController {
   private focusKey: string;
   deferring = false;
   deferReason = "";
-  laterRequested = false;
 
   constructor(spec: FormSpec) {
     this.spec = spec;
@@ -209,8 +208,7 @@ export class FormController {
         this.result = { status: "cancelled" };
         return;
       case "later":
-        if (this.focused().kind === "deferReason") return this.stopDeferring();
-        this.laterRequested = true;
+        if (this.focused().kind === "deferReason") this.stopDeferring();
         return;
     }
   }

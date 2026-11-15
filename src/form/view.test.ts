@@ -176,7 +176,7 @@ describe("form view", () => {
   test("escape on a form that waits for later hides it and keeps it open for an answer", async () => {
     let hidden = 0;
     const { setup, result } = await open([{ type: "choice", id: "decision", label: "Allow?", default: "deny", options: [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }] }], undefined, { escape: "later" }, () => ++hidden > 0);
-    expect(await renderedWith(setup, "Esc later")).toContain("Esc later");
+    expect(await renderedWith(setup, "Esc later")).toContain("Esc later  ^C to");
     setup.mockInput.pressEscape();
     for (let attempt = 0; attempt < 50 && hidden === 0; attempt++) await Bun.sleep(10);
     expect(hidden).toBe(1);
@@ -191,7 +191,7 @@ describe("form view", () => {
     expect(await failed.result).toEqual({ status: "cancelled" });
     await setup?.dispose();
     const unhandled = await open(choice, undefined, { escape: "later" });
-    expect(await renderedWith(unhandled.setup, "Esc cancel")).toContain("Esc cancel");
+    expect(await renderedWith(unhandled.setup, "Esc cancel")).not.toContain("Esc later  ^C to");
     unhandled.setup.mockInput.pressEscape();
     expect(await unhandled.result).toEqual({ status: "cancelled" });
   });

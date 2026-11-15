@@ -41,6 +41,21 @@ describe("JobLogLines", () => {
     appendFileSync(path, "new ready\n");
     expect(await fresh.read()).toEqual(["new ready"]);
   });
+
+  test("--new starts where the log was when komux found the job, so a line printed since still counts", async () => {
+    const path = newLog("old ready\n");
+    const found = Bun.file(path).size;
+    appendFileSync(path, "new ready\n");
+    expect(await new JobLogLines(path, found).read()).toEqual(["new ready"]);
+  });
+
+  test("--new reads a restarted job's log from the top once it has been cut short", async () => {
+    const path = newLog("old ready\nmore old output\n");
+    const lines = new JobLogLines(path, Bun.file(path).size);
+    expect(await lines.read()).toEqual([]);
+    writeFileSync(path, "new ready\n");
+    expect(await lines.read()).toEqual(["new ready"]);
+  });
 });
 
 describe("waitForLine", () => {
