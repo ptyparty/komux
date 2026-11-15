@@ -523,7 +523,9 @@ export function composeMessage(renderer: CliRenderer, name: string, io: ComposeI
       if (attachments.length === 0 && shown) box.remove(chips);
       if (attachments.length > 0 && !shown) box.insertBefore(chips, completion.list);
     };
+    let finished = false;
     const learn = (found: InboxInfo) => {
+      if (finished || input.isDestroyed) return;
       if (found.commands.length > 0) commands = found.commands;
       if (found.mode) mode = found.mode;
       if (found.reached) draft.observe(found.session);
@@ -539,6 +541,7 @@ export function composeMessage(renderer: CliRenderer, name: string, io: ComposeI
       showStatus();
     });
     const finish = () => {
+      finished = true;
       clearInterval(timer);
       stopListening();
       resolve();
