@@ -7,7 +7,7 @@ import { FormController, type FormResult } from "./controller.ts";
 import { type ImageOutput } from "./image.ts";
 import { tinyPng } from "./test-images.ts";
 import { parseFormSpec } from "./schema.ts";
-import { runForm } from "./view.ts";
+import { runForm, type LaterHandler } from "./view.ts";
 
 let setup: TestRendererSetup | undefined;
 const pictures = mkdtempSync(join(tmpdir(), "komux-view-test-"));
@@ -19,7 +19,7 @@ afterEach(async () => {
   setup = undefined;
 });
 
-async function open(elements: unknown[], images: ImageOutput = { enabled: false, write: () => {} }, spec: object = {}, onLater?: () => void): Promise<{ setup: TestRendererSetup; result: Promise<FormResult> }> {
+async function open(elements: unknown[], images: ImageOutput = { enabled: false, write: () => {} }, spec: object = {}, onLater?: LaterHandler): Promise<{ setup: TestRendererSetup; result: Promise<FormResult> }> {
   setup = await createTestRenderer({ width: 60, height: 24 });
   const controller = new FormController(parseFormSpec({ title: "Deploy", description: "Ship it?", elements, ...spec }));
   const result = runForm(setup.renderer, controller, images, onLater);
@@ -175,13 +175,25 @@ describe("form view", () => {
 
   test("escape on a form that waits for later hides it and keeps it open for an answer", async () => {
     let hidden = 0;
-    const { setup, result } = await open([{ type: "choice", id: "decision", label: "Allow?", default: "deny", options: [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }] }], undefined, { escape: "later" }, () => hidden++);
+    const { setup, result } = await open([{ type: "choice", id: "decision", label: "Allow?", default: "deny", options: [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }] }], undefined, { escape: "later" }, () => ++hidden > 0);
     expect(await renderedWith(setup, "Esc later")).toContain("Esc later");
     setup.mockInput.pressEscape();
     for (let attempt = 0; attempt < 50 && hidden === 0; attempt++) await Bun.sleep(10);
     expect(hidden).toBe(1);
     setup.mockInput.pressKey("s", { ctrl: true });
     expect(await result).toEqual({ status: "submitted", values: { decision: "deny" } });
+  });
+
+  test("escape on a form that waits for later cancels when it can't be hidden, or nothing hides it", async () => {
+    const choice = [{ type: "confirm", id: "ok", label: "OK?" }];
+    const failed = await open(choice, undefined, { escape: "later" }, async () => false);
+    failed.setup.mockInput.pressEscape();
+    expect(await failed.result).toEqual({ status: "cancelled" });
+    await setup?.dispose();
+    const unhandled = await open(choice, undefined, { escape: "later" });
+    expect(await renderedWith(unhandled.setup, "Esc cancel")).toContain("Esc cancel");
+    unhandled.setup.mockInput.pressEscape();
+    expect(await unhandled.result).toEqual({ status: "cancelled" });
   });
 
   test("not right now asks why and sends the reason with Enter", async () => {

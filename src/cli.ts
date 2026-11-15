@@ -42,10 +42,11 @@ Usage:
       From inside a session, run COMMAND out of sight as a job in this tab; a toast says when it is done.
       Prints the job's id. With --wait, print the job's output as it runs and exit with its exit code.
       Without it, the job keeps running after this command returns.
-  komux job wait NAME --until PATTERN [--timeout DURATION]
+  komux job wait NAME --until PATTERN [--new] [--timeout DURATION]
       Wait until a line of the job's output matches the regular expression PATTERN, and print that line.
-      Output from before the wait counts, and says so. Exits 1 if the job ends first, and 124 after
-      --timeout (such as 90s, 15m or 1h; none by default). NAME is the job's name or id.
+      Output from before the wait counts, and says so; with --new, only output printed after the wait
+      starts counts, such as after restarting part of a stack. Exits 1 if the job ends first, and 124
+      after --timeout (such as 90s, 15m or 1h; none by default). NAME is the job's name or id.
   komux script run FILE.ts|- [--input JSON] [--name NAME] [--show] [--dock] [--wait] [--timeout SECONDS]
       From inside a pane, run a TypeScript program as a job in a sandbox that can only draw komux panels,
       ask questions, toast, and set dock and tray text. It can't run commands, touch files or reach the network.
@@ -543,7 +544,7 @@ function jsonArg(text: string, what: string): unknown {
 
 type Control = (request: Parameters<typeof sendControl>[1]) => Promise<unknown>;
 
-function paneControl(command: string): { control: Control; near: number } {
+function paneControl(command: string): { control: Control; near: number; socket: string } {
   const socket = process.env.KOMUX_SOCKET;
   const near = Number(process.env.KOMUX_PANE_ID);
   if (!socket || !process.env.KOMUX_PANE_ID || !Number.isInteger(near)) throw new UsageError(`komux job ${command} works from inside a komux pane`);
@@ -554,7 +555,7 @@ function paneControl(command: string): { control: Control; near: number } {
     if (!response.ok) throw new SessionError(response.error);
     return response.result;
   };
-  return { control, near };
+  return { control, near, socket };
 }
 
 async function jobCommand(args: string[]): Promise<void> {
@@ -563,8 +564,7 @@ async function jobCommand(args: string[]): Promise<void> {
   if (subcommand !== "run") throw new UsageError(`unknown job command ${subcommand ?? ""}`.trim());
   const { values, positionals } = parse(rest, { name: { type: "string" }, wait: { type: "boolean" } });
   if (positionals.length === 0) throw new UsageError("missing the command to run as a job");
-  const { control, near } = paneControl("run");
-  const socket = process.env.KOMUX_SOCKET!;
+  const { control, near, socket } = paneControl("run");
   const { jobId, log } = (await control({ method: "job.run", params: { command: positionals, near, name: values.name, cwd: process.cwd(), env: definedEnv(), awaited: values.wait === true } })) as { jobId: number; log: string };
   if (!values.wait) {
     console.log(jobId);
@@ -590,7 +590,7 @@ async function jobCommand(args: string[]): Promise<void> {
 }
 
 async function jobWaitCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { until: { type: "string" }, timeout: { type: "string" } });
+  const { values, positionals } = parse(args, { until: { type: "string" }, timeout: { type: "string" }, new: { type: "boolean" } });
   const [name] = positionals;
   if (!name || positionals.length > 1) throw new UsageError("komux job wait takes one job name");
   if (!values.until) throw new UsageError("missing --until PATTERN");
@@ -607,25 +607,29 @@ async function jobWaitCommand(args: string[]): Promise<void> {
   try {
     found = (await control({ method: "job.find", params: { near, name } })) as typeof found;
   } catch (error) {
-    if (error instanceof SessionError && error.message.includes("job.find")) throw new SessionError("This komux server is older than `komux job wait`; restart komux to use it.");
+    if (error instanceof SessionError && error.message.includes("Invalid discriminator")) throw new SessionError("This komux server is older than `komux job wait`; restart komux to use it.");
     throw error;
   }
   const progress = async (): Promise<JobProgress> => {
-    try {
-      const status = (await control({ method: "job.status", params: { jobId: found.jobId } })) as { state: string; code: number | null };
-      return { running: status.state === "running", code: status.code };
-    } catch (error) {
-      if (error instanceof SessionError) return { running: false, code: null, closed: true };
-      throw error;
+    for (let failures = 0; ; failures++) {
+      try {
+        const status = (await control({ method: "job.status", params: { jobId: found.jobId } })) as { state: string; code: number | null };
+        return { running: status.state === "running", code: status.code };
+      } catch (error) {
+        if (!(error instanceof SessionError)) throw error;
+        if (error.message.endsWith("was closed")) return { running: false, code: null, closed: true };
+        if (failures >= 20) throw new SessionError(`lost touch with komux while waiting for "${found.name}": ${error.message}`);
+        await Bun.sleep(500);
+      }
     }
   };
-  const outcome = await waitForLine(pattern, new JobLogLines(found.log), progress, { timeoutMs });
+  const outcome = await waitForLine(pattern, new JobLogLines(found.log, values.new ? "end" : "start"), progress, { timeoutMs });
   const job = `"${found.name}"`;
   const lastLines = (tail: string[]) => (tail.length > 0 ? `\nIts last lines:\n${tail.join("\n")}` : "");
   switch (outcome.kind) {
     case "ready":
       console.log(outcome.line);
-      console.error(outcome.already ? `${job} was already ready: this line appeared before the wait started` : `${job} is ready (matched after ${formatDuration(outcome.afterMs)})`);
+      console.error(outcome.already ? `${job} was already ready: this line appeared before the wait started; use --new to wait for a fresh one` : `${job} is ready (matched after ${formatDuration(outcome.afterMs)})`);
       return;
     case "exited":
       console.error(`${job} ${outcome.closed ? "was closed" : `exited with code ${outcome.code ?? "unknown"}`} before a line matched /${pattern.source}/${lastLines(outcome.tail)}`);

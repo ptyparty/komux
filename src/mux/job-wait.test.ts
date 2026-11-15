@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JobLogLines, parseDuration, waitForLine, type JobProgress } from "./job-wait.ts";
+import { JobLogLines, LogGoneError, parseDuration, waitForLine, type JobProgress } from "./job-wait.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "komux-job-wait-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -29,6 +29,17 @@ describe("JobLogLines", () => {
     expect(await lines.read()).toEqual(["fresh"]);
     appendFileSync(path, "no newline");
     expect(await lines.read(true)).toEqual(["no newline"]);
+    rmSync(path);
+    await expect(lines.read()).rejects.toBeInstanceOf(LogGoneError);
+  });
+
+  test("a big log is read from near its end, without the cut first line, and --new skips what is there", async () => {
+    const path = newLog(`${"x".repeat(50)}\nold ready\n`);
+    expect(await new JobLogLines(path, "start", 20).read()).toEqual(["old ready"]);
+    const fresh = new JobLogLines(path, "end");
+    expect(await fresh.read()).toEqual([]);
+    appendFileSync(path, "new ready\n");
+    expect(await fresh.read()).toEqual(["new ready"]);
   });
 });
 
@@ -58,6 +69,17 @@ describe("waitForLine", () => {
     setTimeout(() => appendFileSync(path, "error: port in use"), 5);
     expect(await waitForLine(/Listening/, new JobLogLines(path), progress, fast)).toEqual({ kind: "exited", code: 2, closed: false, tail: ["building", "error: port in use"] });
     expect(await waitForLine(/Listening/, new JobLogLines(newLog()), async () => ({ running: false, code: null, closed: true }), fast)).toMatchObject({ kind: "exited", closed: true });
+  });
+
+  test("a job that printed the line and then ended is not ready", async () => {
+    const outcome = await waitForLine(/Listening/, new JobLogLines(newLog("Listening on :1\ncrashed\n")), async () => ({ running: false, code: 1 }), fast);
+    expect(outcome).toEqual({ kind: "exited", code: 1, closed: false, tail: ["Listening on :1", "crashed"] });
+  });
+
+  test("a log deleted with its tab reads as the job closing", async () => {
+    const path = newLog("building\n");
+    rmSync(path);
+    expect(await waitForLine(/x/, new JobLogLines(path), running, fast)).toMatchObject({ kind: "exited", closed: true });
   });
 
   test("gives up after the timeout while the job keeps running", async () => {

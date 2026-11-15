@@ -1,20 +1,45 @@
+export class LogGoneError extends Error {}
+
+export type LogStart = "start" | "end";
+
+const defaultTailBytes = 4_000_000;
+
 export class JobLogLines {
   private offset = 0;
   private pending = "";
   private decoder = new TextDecoder();
+  private positioned = false;
+  private dropFirst = false;
 
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly path: string,
+    private readonly from: LogStart = "start",
+    private readonly tailBytes = defaultTailBytes,
+  ) {}
 
   async read(final = false): Promise<string[]> {
     const file = Bun.file(this.path);
-    if ((await file.exists()) && file.size < this.offset) {
-      this.offset = 0;
-      this.pending = "";
-      this.decoder = new TextDecoder();
+    let bytes: Uint8Array;
+    try {
+      const size = (await file.stat()).size;
+      if (!this.positioned) this.position(size);
+      else if (size < this.offset) this.restart();
+      bytes = await file.slice(this.offset).bytes();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new LogGoneError(this.path);
+      throw error;
     }
-    const bytes = await file.slice(this.offset).bytes();
     this.offset += bytes.length;
-    const text = this.pending + this.decoder.decode(bytes, { stream: !final });
+    let text = this.pending + this.decoder.decode(bytes, { stream: !final });
+    if (this.dropFirst) {
+      const newline = text.indexOf("\n");
+      if (newline < 0 && !final) {
+        this.pending = text;
+        return [];
+      }
+      this.dropFirst = false;
+      text = newline < 0 ? "" : text.slice(newline + 1);
+    }
     const end = final ? text.length : text.lastIndexOf("\n") + 1;
     this.pending = text.slice(end);
     if (end === 0) return [];
@@ -24,7 +49,23 @@ export class JobLogLines {
   }
 
   get partial(): string {
-    return plain(this.pending);
+    return this.dropFirst ? "" : plain(this.pending);
+  }
+
+  private position(size: number): void {
+    this.positioned = true;
+    if (this.from === "end") this.offset = size;
+    else if (size > this.tailBytes) {
+      this.offset = size - this.tailBytes;
+      this.dropFirst = true;
+    }
+  }
+
+  private restart(): void {
+    this.offset = 0;
+    this.pending = "";
+    this.dropFirst = false;
+    this.decoder = new TextDecoder();
   }
 }
 
@@ -51,16 +92,29 @@ export async function waitForLine(pattern: RegExp, log: Pick<JobLogLines, "read"
   const { timeoutMs = Number.POSITIVE_INFINITY, pollMs = 250, settleMs = 300, now = Date.now } = options;
   const started = now();
   const tail: string[] = [];
+  const keep = (line: string) => {
+    tail.push(line);
+    if (tail.length > tailLines) tail.shift();
+  };
   for (let first = true; ; first = false) {
     const status = await progress();
     if (!status.running && !first) await Bun.sleep(settleMs);
-    for (const line of await log.read(!status.running)) {
-      if (pattern.test(line)) return { kind: "ready", line, already: first, afterMs: now() - started };
-      tail.push(line);
-      if (tail.length > tailLines) tail.shift();
+    let lines: string[];
+    try {
+      lines = await log.read(!status.running);
+    } catch (error) {
+      if (error instanceof LogGoneError) return { kind: "exited", code: status.code, closed: true, tail };
+      throw error;
     }
-    if (status.running && log.partial && pattern.test(log.partial)) return { kind: "ready", line: log.partial, already: first, afterMs: now() - started };
-    if (!status.running) return { kind: "exited", code: status.code, closed: status.closed ?? false, tail };
+    if (!status.running) {
+      lines.forEach(keep);
+      return { kind: "exited", code: status.code, closed: status.closed ?? false, tail };
+    }
+    for (const line of lines) {
+      if (pattern.test(line)) return { kind: "ready", line, already: first, afterMs: now() - started };
+      keep(line);
+    }
+    if (log.partial && pattern.test(log.partial)) return { kind: "ready", line: log.partial, already: first, afterMs: now() - started };
     if (now() - started >= timeoutMs) return { kind: "timeout", tail };
     await Bun.sleep(pollMs);
   }

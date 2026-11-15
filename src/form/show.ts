@@ -1,9 +1,9 @@
 import { createCliRenderer } from "@opentui/core";
 import { FormController, type FormResult } from "./controller.ts";
 import type { FormSpec } from "./schema.ts";
-import { runForm } from "./view.ts";
+import { runForm, type LaterHandler } from "./view.ts";
 
-export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unknown>, close?: AbortSignal, onLater?: () => void): Promise<FormResult> {
+export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unknown>, close?: AbortSignal, onLater?: LaterHandler): Promise<FormResult> {
   const renderer = await createCliRenderer({ exitOnCtrlC: false, exitSignals: [], useMouse: true });
   const signals = ["SIGHUP", "SIGTERM", "SIGINT"] as const;
   const onSignal = async () => {

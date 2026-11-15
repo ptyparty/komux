@@ -37,7 +37,9 @@ interface ElementView {
   editors(): Editor[];
 }
 
-export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput(), onLater: () => void = () => {}): Promise<FormResult> {
+export type LaterHandler = () => boolean | Promise<boolean>;
+
+export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput(), onLater?: LaterHandler): Promise<FormResult> {
   return new Promise((resolve) => {
     const view = new FormView(renderer, controller, images, resolve, onLater);
     view.sync();
@@ -51,13 +53,14 @@ class FormView {
   private readonly defer: TextRenderable;
   private readonly deferReason: InputRenderable;
   private readonly hints: TextRenderable;
+  private finished = false;
 
   constructor(
     private readonly renderer: CliRenderer,
     private readonly controller: FormController,
     private readonly images: ImageOutput,
     private readonly resolve: (result: FormResult) => void,
-    private readonly onLater: () => void,
+    private readonly onLater: LaterHandler | undefined,
   ) {
     const frame = new BoxRenderable(renderer, {
       backgroundColor: theme.raised,
@@ -114,8 +117,15 @@ class FormView {
     if (this.controller.result) this.finish(this.controller.result);
     if (this.controller.laterRequested) {
       this.controller.laterRequested = false;
-      this.onLater();
+      void Promise.resolve(this.onLater?.() ?? false).then(
+        (hidden) => hidden || this.finish({ status: "cancelled" }),
+        () => this.finish({ status: "cancelled" }),
+      );
     }
+  }
+
+  private get escape(): EscapeMeans {
+    return this.onLater ? (this.controller.spec.escape ?? "cancel") : "cancel";
   }
 
   private readonly changed = (): void => {
@@ -124,12 +134,12 @@ class FormView {
   };
 
   private readonly syncHints = (): void => {
-    this.hints.content = renderHints(this.controller.focused(), this.overflows(), this.controller.spec.escape);
+    this.hints.content = renderHints(this.controller.focused(), this.overflows(), this.escape);
   };
 
   private readonly onKey = (key: KeyEvent): void => {
     const focused = this.controller.focused();
-    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.controller.spec.escape);
+    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.escape);
     if (!action) return this.page(key);
     key.preventDefault();
     for (const view of this.views.values()) view.flush();
@@ -147,6 +157,8 @@ class FormView {
   }
 
   private finish(result: FormResult): void {
+    if (this.finished) return;
+    this.finished = true;
     this.renderer.keyInput.off("keypress", this.onKey);
     this.resolve(result);
   }

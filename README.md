@@ -174,7 +174,7 @@ The mode row lists the tab's jobs that aren't docked, just left of the tray, eac
 Run builds and test suites with `komux job run --wait -- <command>` so the user can follow them.
 ```
 
-Without `--wait`, `komux job run` prints the job's id and returns at once, and the job keeps running. `komux job wait NAME --until PATTERN [--timeout DURATION]` then waits until a line of the job's output matches the regular expression PATTERN, and prints that line. A line printed before the wait started counts, and the wait says it was already there. It exits 1 with the job's last lines if the job ends first, and 124 if `--timeout` (such as `90s`, `15m` or `1h`) passes first; with no timeout it waits as long as it takes. NAME is the job's name, looked for in this tab first, or its id. An agent starts a stack and gets on with testing the moment it is up:
+Without `--wait`, `komux job run` prints the job's id and returns at once, and the job keeps running. `komux job wait NAME --until PATTERN [--timeout DURATION]` then waits until a line of the job's output matches the regular expression PATTERN, and prints that line. A line printed before the wait started counts, and the wait says it was already there; with `--new`, only output printed after the wait starts counts, which is what you want after restarting part of a running stack. It exits 1 with the job's last lines if the job ends first, and 124 if `--timeout` (such as `90s`, `15m` or `1h`) passes first; with no timeout it waits as long as it takes. NAME is the job's name, looked for in this tab first, or its id. An agent starts a stack and gets on with testing the moment it is up:
 
 ```
 komux job run --name stack -- ./scripts/up

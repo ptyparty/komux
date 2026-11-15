@@ -66,11 +66,17 @@ export async function answer(store: AskStore, id: string): Promise<AskStatus> {
   return notice(`Your answer was not recorded: this question was already ${recorded.status} in another window.`, recorded);
 }
 
-export function popupEscape(spec: FormSpec, env: Record<string, string | undefined>): { spec: FormSpec; hide?: () => void } {
+export function popupEscape(spec: FormSpec, env: Record<string, string | undefined>): { spec: FormSpec; hide?: () => Promise<boolean> } {
   if (spec.escape !== "later") return { spec };
   const popup = askOwner(env);
   if (!popup) return { spec: { ...spec, escape: "cancel" } };
-  return { spec, hide: () => void sendControl(popup.socket, { method: "popup.hide", params: { paneId: popup.paneId } }, 1000).catch(() => undefined) };
+  return {
+    spec,
+    hide: () => sendControl(popup.socket, { method: "popup.hide", params: { paneId: popup.paneId } }, 1000).then(
+      (response) => response.ok,
+      () => false,
+    ),
+  };
 }
 
 async function notice(message: string, status: AskStatus): Promise<AskStatus> {
