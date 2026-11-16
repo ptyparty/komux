@@ -61,4 +61,22 @@ describe("Pty", () => {
     expect(output).toContain("winched");
     pty.kill();
   });
+
+  test("stop ends the whole program group, forcing it when it ignores SIGTERM, and leaves the pty to close by itself", async () => {
+    let exited = false;
+    const pty = new Pty({
+      command: ["bash", "-c", "trap '' TERM; (trap '' TERM; while true; do sleep 0.05; done) & wait"],
+      cols: 80,
+      rows: 24,
+      scheduler: new ReadScheduler(6, 16),
+      onData: () => {},
+      onExit: () => {
+        exited = true;
+      },
+    });
+    await Bun.sleep(200);
+    pty.stop(300);
+    for (let i = 0; i < 100 && !exited; i++) await Bun.sleep(20);
+    expect(exited).toBe(true);
+  });
 });

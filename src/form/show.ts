@@ -1,7 +1,7 @@
 import { createCliRenderer } from "@opentui/core";
-import { FormController, type FormResult } from "./controller.ts";
+import { FormController, type FormResult, type LaterHandler } from "./controller.ts";
 import type { FormSpec } from "./schema.ts";
-import { runForm, type LaterHandler } from "./view.ts";
+import { runForm } from "./view.ts";
 
 export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unknown>, close?: AbortSignal, onLater?: LaterHandler): Promise<FormResult> {
   const renderer = await createCliRenderer({ exitOnCtrlC: false, exitSignals: [], useMouse: true });
@@ -20,7 +20,7 @@ export async function showForm(spec: FormSpec, onExitSignal: () => Promise<unkno
       else close?.addEventListener("abort", onClose, { once: true });
     });
     try {
-      return await Promise.race([runForm(renderer, new FormController(spec), undefined, onLater), closed]);
+      return await Promise.race([runForm(renderer, new FormController(spec, onLater)), closed]);
     } finally {
       close?.removeEventListener("abort", onClose);
     }

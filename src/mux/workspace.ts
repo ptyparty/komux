@@ -132,6 +132,7 @@ export class Workspace {
   readonly activities = new Map<PaneId, string>();
   readonly background = new Map<PaneId, Background>();
   private readonly restarting = new Set<PaneId>();
+  private readonly rerunWaiters = new Map<PaneId, ((ran: boolean) => void)[]>();
   readonly modes = new Map<PaneId, string>();
   readonly dormant = new Set<PaneId>();
   readonly jobTexts = new Map<PaneId, string>();
@@ -600,6 +601,16 @@ export class Workspace {
     return undefined;
   }
 
+  whenRerun(id: PaneId): Promise<boolean> {
+    if (!this.jobStatus(id)) return Promise.resolve(false);
+    return new Promise((resolve) => this.rerunWaiters.set(id, [...(this.rerunWaiters.get(id) ?? []), resolve]));
+  }
+
+  private settleRerun(id: PaneId, ran: boolean): void {
+    for (const resolve of this.rerunWaiters.get(id) ?? []) resolve(ran);
+    this.rerunWaiters.delete(id);
+  }
+
   awaitedJobs(id: PaneId): number {
     return this.jobs.filter((job) => job.startedBy === id && job.state === "running").length;
   }
@@ -650,6 +661,7 @@ export class Workspace {
   private forgetJob(id: PaneId): void {
     const index = this.jobs.findIndex((job) => job.id === id);
     if (index >= 0) this.jobs.splice(index, 1);
+    this.settleRerun(id, false);
     this.popupExited(id);
     this.forgetPane(id);
     this.selectedJob = Math.max(Math.min(this.selectedJob, this.tabJobs().length - 1), 0);
@@ -669,6 +681,7 @@ export class Workspace {
     this.background.delete(job.id);
     for (const started of this.jobs) if (started.startedBy === job.id) started.startedBy = undefined;
     Object.assign(job, { state: "running", code: undefined, started: this.now(), finished: undefined, seen: false, agent: false });
+    this.settleRerun(job.id, true);
   }
 
   private promoteJob(job: Job): void {

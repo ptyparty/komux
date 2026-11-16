@@ -230,6 +230,14 @@ export class Pty {
     this.close();
   }
 
+  stop(graceMs = stopGraceMs): void {
+    const pid = this.child.pid;
+    signalGroup(pid, "SIGTERM");
+    setTimeout(() => {
+      if (!this.closed) signalGroup(pid, "SIGKILL");
+    }, graceMs);
+  }
+
   readOnce(): "data" | "empty" | "closed" {
     if (this.closed) return "closed";
     for (;;) {

@@ -22,7 +22,6 @@ describe("JobLogLines", () => {
     const path = newLog("\x1b[32mgreen\x1b[0m\r\nloading 10%\rloading 100%\npart");
     const lines = new JobLogLines(path);
     expect(await lines.read()).toEqual(["green", "loading 100%"]);
-    expect(lines.partial).toBe("part");
     appendFileSync(path, "ial\n");
     expect(await lines.read()).toEqual(["partial"]);
     writeFileSync(path, "fresh\n");
@@ -59,9 +58,26 @@ describe("JobLogLines", () => {
 });
 
 describe("waitForLine", () => {
-  test("a line printed before the wait started counts, and says so", async () => {
-    const outcome = await waitForLine(/Listening on/, new JobLogLines(newLog("building\nListening on :20600\n")), running, fast);
-    expect(outcome).toMatchObject({ kind: "ready", line: "Listening on :20600", already: true });
+  test("a line printed before the wait started counts, and says so only if it was there when komux found the job", async () => {
+    const text = "building\nListening on :20600\n";
+    const before = await waitForLine(/Listening on/, new JobLogLines(newLog(text)), running, { ...fast, before: text.length });
+    expect(before).toMatchObject({ kind: "ready", line: "Listening on :20600", already: true });
+    const since = await waitForLine(/Listening on/, new JobLogLines(newLog(text)), running, { ...fast, before: "building\n".length });
+    expect(since).toMatchObject({ kind: "ready", line: "Listening on :20600", already: false });
+    const unbounded = await waitForLine(/Listening on/, new JobLogLines(newLog(text)), running, fast);
+    expect(unbounded).toMatchObject({ already: false });
+  });
+
+  test("a restarted job is read from the top of its new log, even when the new run is already longer", async () => {
+    const path = newLog("old run\nListening on :1\n");
+    let run = 1;
+    const progress = async (): Promise<JobProgress> => ({ running: true, code: null, run });
+    const lines = new JobLogLines(path, "end");
+    setTimeout(() => {
+      writeFileSync(path, `${"booting again, with a much longer first line\n".repeat(3)}Listening on :2\n`);
+      run = 2;
+    }, 30);
+    expect(await waitForLine(/Listening on/, lines, progress, fast)).toMatchObject({ kind: "ready", line: "Listening on :2", already: false });
   });
 
   test("waits for a line that comes later", async () => {
@@ -71,10 +87,10 @@ describe("waitForLine", () => {
     expect(outcome).toMatchObject({ kind: "ready", line: "Listening on :3000", already: false });
   });
 
-  test("a ready prompt without a newline still matches", async () => {
-    const path = newLog("");
-    setTimeout(() => appendFileSync(path, "ready> "), 20);
-    expect(await waitForLine(/ready>/, new JobLogLines(path), running, fast)).toMatchObject({ kind: "ready", line: "ready> " });
+  test("only whole lines match, so a port still being printed isn't cut short", async () => {
+    const path = newLog("Listening on :3");
+    setTimeout(() => appendFileSync(path, "000\n"), 40);
+    expect(await waitForLine(/Listening on :\d+/, new JobLogLines(path), running, fast)).toMatchObject({ kind: "ready", line: "Listening on :3000" });
   });
 
   test("reports a job that ends first, with its last lines", async () => {

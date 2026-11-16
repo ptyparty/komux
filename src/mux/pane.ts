@@ -191,6 +191,10 @@ export class Pane {
     this.pty.redraw();
   }
 
+  stop(): void {
+    this.pty.stop();
+  }
+
   destroy(): void {
     this.pty.kill();
     this.frame.destroyRecursively();

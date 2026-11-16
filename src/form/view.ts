@@ -37,11 +37,9 @@ interface ElementView {
   editors(): Editor[];
 }
 
-export type LaterHandler = () => boolean | Promise<boolean>;
-
-export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput(), onLater?: LaterHandler): Promise<FormResult> {
+export function runForm(renderer: CliRenderer, controller: FormController, images: ImageOutput = terminalImageOutput()): Promise<FormResult> {
   return new Promise((resolve) => {
-    const view = new FormView(renderer, controller, images, resolve, onLater);
+    const view = new FormView(renderer, controller, images, resolve);
     view.sync();
   });
 }
@@ -60,7 +58,6 @@ class FormView {
     private readonly controller: FormController,
     private readonly images: ImageOutput,
     private readonly resolve: (result: FormResult) => void,
-    private readonly onLater: LaterHandler | undefined,
   ) {
     const frame = new BoxRenderable(renderer, {
       backgroundColor: theme.raised,
@@ -103,6 +100,7 @@ class FormView {
     frame.add(this.hints);
     renderer.root.add(frame);
     renderer.keyInput.on("keypress", this.onKey);
+    controller.onChange = () => this.sync();
   }
 
   sync(): void {
@@ -117,32 +115,20 @@ class FormView {
     if (this.controller.result) this.finish(this.controller.result);
   }
 
-  private later(): void {
-    void Promise.resolve(this.onLater?.() ?? false).then(
-      (hidden) => hidden || this.finish({ status: "cancelled" }),
-      () => this.finish({ status: "cancelled" }),
-    );
-  }
-
-  private get escape(): EscapeMeans {
-    return this.onLater ? (this.controller.spec.escape ?? "cancel") : "cancel";
-  }
-
   private readonly changed = (): void => {
     this.sync();
     this.scrollToFocus();
   };
 
   private readonly syncHints = (): void => {
-    this.hints.content = renderHints(this.controller.focused(), this.overflows(), this.escape);
+    this.hints.content = renderHints(this.controller.focused(), this.overflows(), this.controller.escape);
   };
 
   private readonly onKey = (key: KeyEvent): void => {
     const focused = this.controller.focused();
-    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.escape);
+    const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.controller.escape);
     if (!action) return this.page(key);
     key.preventDefault();
-    if (action.type === "later" && focused.kind !== "deferReason") return this.later();
     for (const view of this.views.values()) view.flush();
     if (this.deferReason.plainText !== this.controller.deferReason) this.controller.dispatch({ type: "setDeferReason", value: this.deferReason.plainText });
     this.controller.dispatch(action);
@@ -236,7 +222,7 @@ function elementRootId(id: string): string {
   return `element-${id}`;
 }
 
-function renderHints(focused: Focusable, overflows: boolean, escape?: EscapeMeans): StyledText {
+function renderHints(focused: Focusable, overflows: boolean, escape: EscapeMeans): StyledText {
   const chunks: Part[] = [];
   const scrolling = overflows ? [{ keys: "PgUp/PgDn", action: "scroll" }] : [];
   [...keyHints(focused, escape), ...scrolling].forEach((hint, index) => {

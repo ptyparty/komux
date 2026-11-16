@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
-import { FormController, type FormResult } from "./controller.ts";
+import { FormController, type FormResult, type LaterHandler } from "./controller.ts";
 import { type ImageOutput } from "./image.ts";
 import { tinyPng } from "./test-images.ts";
 import { parseFormSpec } from "./schema.ts";
-import { runForm, type LaterHandler } from "./view.ts";
+import { runForm } from "./view.ts";
 
 let setup: TestRendererSetup | undefined;
 const pictures = mkdtempSync(join(tmpdir(), "komux-view-test-"));
@@ -21,8 +21,8 @@ afterEach(async () => {
 
 async function open(elements: unknown[], images: ImageOutput = { enabled: false, write: () => {} }, spec: object = {}, onLater?: LaterHandler): Promise<{ setup: TestRendererSetup; result: Promise<FormResult> }> {
   setup = await createTestRenderer({ width: 60, height: 24 });
-  const controller = new FormController(parseFormSpec({ title: "Deploy", description: "Ship it?", elements, ...spec }));
-  const result = runForm(setup.renderer, controller, images, onLater);
+  const controller = new FormController(parseFormSpec({ title: "Deploy", description: "Ship it?", elements, ...spec }), onLater);
+  const result = runForm(setup.renderer, controller, images);
   await setup.renderOnce();
   return { setup, result };
 }

@@ -228,4 +228,44 @@ describe("FormController", () => {
     run(form, "cancel", "toggle", "submit");
     expect(form.result).toEqual({ status: "cancelled" });
   });
+
+  describe("Esc means later", () => {
+    const spec = parseFormSpec({ title: "Allow Bash?", escape: "later", deferrable: true, elements: [{ type: "confirm", id: "ok", label: "OK?" }] });
+
+    test("only when something can hide the form, and it stays open once hidden", async () => {
+      let hides = 0;
+      const form = new FormController(spec, () => ++hides > 0);
+      expect(form.escape).toBe("later");
+      form.dispatch({ type: "later" });
+      await Bun.sleep(0);
+      expect([hides, form.result]).toEqual([1, null]);
+      expect(new FormController(spec).escape).toBe("cancel");
+    });
+
+    test("cancels when the form can't be hidden, or when nothing hides it", async () => {
+      let changes = 0;
+      for (const hide of [async () => false, () => Promise.reject(new Error("gone"))]) {
+        const form = new FormController(spec, hide);
+        form.onChange = () => changes++;
+        form.dispatch({ type: "later" });
+        await Bun.sleep(0);
+        expect(form.result).toEqual({ status: "cancelled" });
+      }
+      expect(changes).toBe(2);
+      const unhidden = new FormController(spec);
+      unhidden.dispatch({ type: "later" });
+      expect(unhidden.result).toEqual({ status: "cancelled" });
+    });
+
+    test("backs out of the not-right-now reason without hiding", () => {
+      let hides = 0;
+      const form = new FormController(spec, () => ++hides > 0);
+      form.dispatch({ type: "next" });
+      form.dispatch({ type: "next" });
+      form.dispatch({ type: "activate" });
+      expect(form.focused().kind).toBe("deferReason");
+      form.dispatch({ type: "later" });
+      expect([hides, form.focused().kind, form.result]).toEqual([0, "defer", null]);
+    });
+  });
 });

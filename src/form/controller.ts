@@ -1,3 +1,4 @@
+import type { EscapeMeans } from "./keys.ts";
 import {
   allowsOther,
   choiceOptions,
@@ -13,6 +14,8 @@ import {
 import { evaluateWhen, parseWhen, type Expr } from "./when.ts";
 
 export type Answer = string | number | boolean | string[] | null;
+
+export type LaterHandler = () => boolean | Promise<boolean>;
 
 export type FormResult =
   | { status: "submitted"; values: Record<string, Answer> }
@@ -72,7 +75,12 @@ export class FormController {
   deferring = false;
   deferReason = "";
 
-  constructor(spec: FormSpec) {
+  onChange: (() => void) | undefined;
+
+  constructor(
+    spec: FormSpec,
+    private readonly hideForLater?: LaterHandler,
+  ) {
     this.spec = spec;
     for (const element of spec.elements) {
       if (element.when !== undefined) this.conditions.set(element, parseWhen(element.when));
@@ -208,9 +216,27 @@ export class FormController {
         this.result = { status: "cancelled" };
         return;
       case "later":
-        if (this.focused().kind === "deferReason") this.stopDeferring();
+        if (this.focused().kind === "deferReason") return this.stopDeferring();
+        if (!this.hideForLater) {
+          this.result = { status: "cancelled" };
+          return;
+        }
+        void this.hide(this.hideForLater);
         return;
     }
+  }
+
+  get escape(): EscapeMeans {
+    return this.hideForLater ? "later" : "cancel";
+  }
+
+  private async hide(hideForLater: LaterHandler): Promise<void> {
+    const hidden = await Promise.resolve()
+      .then(hideForLater)
+      .catch(() => false);
+    if (hidden) return;
+    this.result = { status: "cancelled" };
+    this.onChange?.();
   }
 
   private initialize(element: InputElement): void {

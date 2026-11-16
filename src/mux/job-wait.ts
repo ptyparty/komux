@@ -17,14 +17,14 @@ export class JobLogLines {
     private readonly tailBytes = defaultTailBytes,
   ) {}
 
-  async read(final = false): Promise<string[]> {
+  async read(final = false, limit?: number): Promise<string[]> {
     const file = Bun.file(this.path);
     let bytes: Uint8Array;
     try {
       const size = (await file.stat()).size;
       if (!this.positioned) this.position(size);
-      else if (size < this.offset) this.restart();
-      bytes = await file.slice(this.offset).bytes();
+      else if (size < this.offset) this.startOver();
+      bytes = await file.slice(this.offset, limit === undefined ? undefined : Math.max(limit, this.offset)).bytes();
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new LogGoneError(this.path);
       throw error;
@@ -48,10 +48,6 @@ export class JobLogLines {
     return lines;
   }
 
-  get partial(): string {
-    return this.dropFirst ? "" : plain(this.pending);
-  }
-
   private position(size: number): void {
     this.positioned = true;
     if (this.from === "end") this.offset = size;
@@ -62,7 +58,8 @@ export class JobLogLines {
     }
   }
 
-  private restart(): void {
+  startOver(): void {
+    this.positioned = true;
     this.offset = 0;
     this.pending = "";
     this.dropFirst = false;
@@ -78,18 +75,18 @@ function plain(text: string): string {
     .join("\n");
 }
 
-export type JobProgress = { running: boolean; code: number | null; closed?: boolean };
+export type JobProgress = { running: boolean; code: number | null; closed?: boolean; run?: number };
 
 export type WaitOutcome =
   | { kind: "ready"; line: string; already: boolean; afterMs: number }
   | { kind: "exited"; code: number | null; closed: boolean; tail: string[] }
   | { kind: "timeout"; tail: string[] };
 
-export type WaitOptions = { timeoutMs?: number; pollMs?: number; settleMs?: number; now?: () => number };
+export type WaitOptions = { timeoutMs?: number; pollMs?: number; settleMs?: number; now?: () => number; before?: number };
 
 const tailLines = 20;
 
-export async function waitForLine(pattern: RegExp, log: Pick<JobLogLines, "read" | "partial">, progress: () => Promise<JobProgress>, options: WaitOptions = {}): Promise<WaitOutcome> {
+export async function waitForLine(pattern: RegExp, log: Pick<JobLogLines, "read" | "startOver">, progress: () => Promise<JobProgress>, options: WaitOptions = {}): Promise<WaitOutcome> {
   const { timeoutMs = Number.POSITIVE_INFINITY, pollMs = 250, settleMs = 300, now = Date.now } = options;
   const started = now();
   const tail: string[] = [];
@@ -97,12 +94,20 @@ export async function waitForLine(pattern: RegExp, log: Pick<JobLogLines, "read"
     tail.push(line);
     if (tail.length > tailLines) tail.shift();
   };
+  let before = options.before;
+  let run: number | undefined;
   for (let first = true; ; first = false) {
     const status = await progress();
+    if (run !== undefined && status.run !== undefined && status.run !== run) {
+      log.startOver();
+      before = undefined;
+    }
+    run = status.run ?? run;
     if (!status.running && !first) await Bun.sleep(settleMs);
+    const earlier = before !== undefined && status.running;
     let lines: string[];
     try {
-      lines = await log.read(!status.running);
+      lines = await log.read(!status.running, earlier ? before : undefined);
     } catch (error) {
       if (error instanceof LogGoneError) return { kind: "exited", code: status.code, closed: true, tail };
       throw error;
@@ -112,10 +117,13 @@ export async function waitForLine(pattern: RegExp, log: Pick<JobLogLines, "read"
       return { kind: "exited", code: status.code, closed: status.closed ?? false, tail };
     }
     for (const line of lines) {
-      if (pattern.test(line)) return { kind: "ready", line, already: first, afterMs: now() - started };
+      if (pattern.test(line)) return { kind: "ready", line, already: earlier, afterMs: now() - started };
       keep(line);
     }
-    if (log.partial && pattern.test(log.partial)) return { kind: "ready", line: log.partial, already: first, afterMs: now() - started };
+    if (earlier) {
+      before = undefined;
+      continue;
+    }
     if (now() - started >= timeoutMs) return { kind: "timeout", tail };
     await Bun.sleep(pollMs);
   }

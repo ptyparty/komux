@@ -342,7 +342,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       if (jobTails.has(id)) jobTails.set(id, new LineTail());
       panes.get(id)?.rerun();
     },
-    stop: (id) => panes.get(id)?.kill(),
+    stop: (id) => panes.get(id)?.stop(),
     replaceWithShell: (id) => panes.get(id)?.replaceWithShell(),
     projects: () => findProjects(options.config.projects.roots),
     destroy: destroyPane,
@@ -669,7 +669,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
             return { ok: true, result: { state, code: code ?? null } };
           }
           if (!job) return { ok: false, error: `job ${request.params.jobId} was closed` };
-          return { ok: true, result: { state: job.state, code: job.code ?? null } };
+          return { ok: true, result: { state: job.state, code: job.code ?? null, started: job.started } };
         }
         case "job.restart": {
           const { jobId } = request.params;
@@ -677,11 +677,15 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           const error = workspace.restartJob(jobId);
           refresh();
           if (error) return { ok: false, error };
+          if (workspace.jobStatus(jobId)?.started !== before) return { ok: true };
           return (async (): Promise<ControlResponse> => {
-            for (let waited = 0; workspace.jobStatus(jobId)?.started === before && waited < restartWaitMs; waited += 50) await Bun.sleep(50);
+            let timer: Timer | undefined;
+            const timedOut = new Promise<undefined>((resolve) => (timer = setTimeout(resolve, restartWaitMs)));
+            const ran = await Promise.race([workspace.whenRerun(jobId), timedOut]);
+            clearTimeout(timer);
             const job = workspace.jobStatus(jobId);
             if (!job) return { ok: false, error: `job ${jobId} was closed while restarting` };
-            return job.started === before ? { ok: false, error: `"${job.name}" hasn't stopped yet; it runs again once it does` } : { ok: true };
+            return ran ? { ok: true } : { ok: false, error: `"${job.name}" hasn't stopped yet; it runs again once it does` };
           })();
         }
         case "job.stop":

@@ -1,7 +1,7 @@
 import { BoxRenderable, TextareaRenderable, TextRenderable, bg, createCliRenderer, fg, type CliRenderer, type KeyEvent, type StyledText } from "@opentui/core";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { ControlError, sendControl } from "../mux/control.ts";
+import { ControlError, isUnknownMethod, sendControl } from "../mux/control.ts";
 import { theme } from "../mux/theme.ts";
 import { decidePermission } from "./permissions.ts";
 import { declineItems, declinedItems, setupItems } from "./setup.ts";
@@ -17,7 +17,7 @@ import { freshArgs } from "./options.ts";
 import { SlashCompletion } from "./completion.ts";
 import { deliver, draftSocketPath } from "./inbox.ts";
 import type { Attachment } from "../mux/context.ts";
-import { sameBackground, type Background } from "../mux/background.ts";
+import { backgroundReporter, type Background } from "../mux/background.ts";
 import { styled } from "../ui/styled.ts";
 import { DraftWatch } from "./draft.ts";
 
@@ -86,7 +86,7 @@ export async function runClaude(args: string[], options: { pick: boolean; prompt
   try {
     const report = activityReporter();
     const reportMode = modeReporter();
-    const reportBackground = backgroundReporter();
+    const reportBackground = backgroundReporter(sendBackground);
     inbox ??= await openInbox((text) => (deliverTo ? deliverTo(text) : queued.push(text)), {
       commands: () => session?.commands ?? [],
       mode: () => session?.transcript.mode,
@@ -239,14 +239,14 @@ function activityReporter(intervalMs = 250): (entries: readonly Entry[]) => void
   };
 }
 
-function backgroundReporter(): (background: Background | undefined) => void {
-  let sent: Background | undefined;
-  return (background) => {
-    if (sameBackground(background, sent)) return;
-    sent = background;
-    const { agents = 0, tasks = 0 } = background ?? {};
-    void ownPaneControl((paneId) => ({ method: "agent.background", params: { paneId, agents, tasks } }));
-  };
+function sendBackground(background: Background): Promise<boolean> {
+  const { KOMUX_SOCKET: control, KOMUX_PANE_ID: pane } = process.env;
+  const paneId = Number(pane);
+  if (!control || !Number.isInteger(paneId)) return Promise.resolve(true);
+  return sendControl(control, { method: "agent.background", params: { paneId, ...background } }, 1000).then(
+    (response) => response.ok || isUnknownMethod(response),
+    () => false,
+  );
 }
 
 function modeReporter(): (mode: string | undefined) => void {

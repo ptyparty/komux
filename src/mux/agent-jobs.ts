@@ -1,3 +1,5 @@
+import { shellQuote } from "../ask/hosts.ts";
+
 export type RunningJob = { name: string; command?: string[] };
 
 type Token = { text: string; operator: boolean };
@@ -22,9 +24,9 @@ export function refuseAgentCommand(patterns: string[], command: string, backgrou
     const howTo = `In komux, run \`${pattern}\` with the Bash tool's run_in_background: true and without --detach, so it runs as a job the user can watch. If it is a stack or server, wait for it with \`komux job wait NAME --until PATTERN\` on its ready line.`;
     if (!background) return `${pattern} must run in the background. ${howTo}`;
     if (words.slice(1).some((word) => word === "--detach" || word.startsWith("--detach="))) return `Drop --detach from ${pattern}. ${howTo}`;
-    const already = running.find((job) => job.command !== undefined && simpleCommands(job.command.map(quote).join(" ")).some((job) => runs(job[0]!, pattern)));
+    const already = running.find((job) => job.command !== undefined && simpleCommands(shellQuote(job.command)).some((job) => runs(job[0]!, pattern)));
     if (already) {
-      const job = quote(already.name);
+      const job = shellQuote([already.name]);
       return `${pattern} is already running as the job "${already.name}" in this tab, so don't start another. To start it over, run \`komux job restart ${job}\` and then \`komux job wait ${job} --until PATTERN --timeout 9m\`; to stop it, \`komux job stop ${job}\`. Or restart just the part you changed, such as one service, with \`komux job wait ${job} --new --until PATTERN --timeout 9m &\` started before it.`;
     }
   }
@@ -33,10 +35,6 @@ export function refuseAgentCommand(patterns: string[], command: string, backgrou
 
 export function runsAny(patterns: string[], command: string): boolean {
   return simpleCommands(command).some((words) => patterns.some((pattern) => runs(words[0]!, pattern)));
-}
-
-function quote(word: string): string {
-  return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
 export function simpleCommands(command: string): string[][] {

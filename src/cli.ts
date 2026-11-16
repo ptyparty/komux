@@ -105,6 +105,8 @@ Results are JSON: {"status":"submitted","values":{...}}, {"status":"cancelled"},
 
 class UsageError extends Error {}
 
+class OldServerError extends SessionError {}
+
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   switch (command) {
@@ -558,7 +560,7 @@ function paneControl(command: string): { control: Control; near: number; socket:
     const response = await sendControl(socket, request, timeoutMs).catch((error: Error) => {
       throw new SessionError(error.message);
     });
-    if (isUnknownMethod(response)) throw new SessionError(`This komux server is older than \`komux job ${command}\`; restart komux to use it.`);
+    if (isUnknownMethod(response)) throw new OldServerError(`This komux server is older than \`komux job ${command}\`; restart komux to use it.`);
     if (!response.ok) throw new SessionError(response.error);
     return response.result;
   };
@@ -632,17 +634,17 @@ async function jobWaitCommand(args: string[]): Promise<void> {
   const progress = async (): Promise<JobProgress> => {
     for (let failures = 0; ; failures++) {
       try {
-        const status = (await control({ method: "job.status", params: { jobId: found.jobId } })) as { state: string; code: number | null };
-        return { running: status.state === "running", code: status.code };
+        const status = (await control({ method: "job.status", params: { jobId: found.jobId } })) as { state: string; code: number | null; started?: number };
+        return { running: status.state === "running", code: status.code, ...(typeof status.started === "number" && { run: status.started }) };
       } catch (error) {
-        if (!(error instanceof SessionError)) throw error;
+        if (!(error instanceof SessionError) || error instanceof OldServerError) throw error;
         if (error.message.endsWith("was closed")) return { running: false, code: null, closed: true };
         if (failures >= 20) throw new SessionError(`lost touch with komux while waiting for "${found.name}": ${error.message}`);
         await Bun.sleep(500);
       }
     }
   };
-  const outcome = await waitForLine(pattern, new JobLogLines(log, values.new ? (found.size ?? "end") : "start"), progress, { timeoutMs });
+  const outcome = await waitForLine(pattern, new JobLogLines(log, values.new ? (found.size ?? "end") : "start"), progress, { timeoutMs, ...(!values.new && found.size !== undefined && { before: found.size }) });
   const job = `"${found.name}"`;
   const lastLines = (tail: string[]) => (tail.length > 0 ? `\nIts last lines:\n${tail.join("\n")}` : "");
   switch (outcome.kind) {

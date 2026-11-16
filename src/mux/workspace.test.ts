@@ -1893,7 +1893,7 @@ describe("Workspace", () => {
     expect(workspace.findJob(elsewhere, `#${stack}`)?.id).toBe(stack);
   });
 
-  test("restarting a running job stops it and runs it again once it exits; a finished one runs again at once", () => {
+  test("restarting a running job stops it and runs it again once it exits; a finished one runs again at once", async () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     const near = workspace.focused;
@@ -1901,7 +1901,9 @@ describe("Workspace", () => {
     workspace.setBackground(stack, { agents: 1, tasks: 0 });
     expect(workspace.restartJob(stack)).toBeUndefined();
     expect([host.stopped, host.reruns]).toEqual([[stack], []]);
+    const rerun = workspace.whenRerun(stack);
     workspace.jobFinished(stack, 143);
+    expect(await rerun).toBe(true);
     expect(host.reruns).toEqual([stack]);
     expect(workspace.jobStatus(stack)?.state).toBe("running");
     expect(workspace.background.has(stack)).toBe(false);
@@ -1909,6 +1911,9 @@ describe("Workspace", () => {
     expect(workspace.restartJob(stack)).toBeUndefined();
     expect(host.reruns).toEqual([stack, stack]);
     expect(workspace.restartJob(9999)).toBe("job 9999 was closed");
+    const closing = workspace.whenRerun(stack);
+    workspace.closeJob(stack);
+    expect(await closing).toBe(false);
   });
 
   test("a question that hides itself stays pending with its badge, and Alt j or Alt a brings it back", () => {

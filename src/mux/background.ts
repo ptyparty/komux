@@ -27,3 +27,29 @@ export function hasBackground(background: Background | undefined): background is
 export function sameBackground(a: Background | undefined, b: Background | undefined): boolean {
   return (a?.agents ?? 0) === (b?.agents ?? 0) && (a?.tasks ?? 0) === (b?.tasks ?? 0);
 }
+
+export function backgroundReporter(send: (background: Background) => Promise<boolean>, retryMs = 2000): (background: Background | undefined) => void {
+  let sent: Background | undefined;
+  let wanted: Background | undefined;
+  let sending = false;
+  let retry: Timer | undefined;
+  const flush = async (): Promise<void> => {
+    if (sending || sameBackground(wanted, sent)) return;
+    sending = true;
+    clearTimeout(retry);
+    const target = { agents: wanted?.agents ?? 0, tasks: wanted?.tasks ?? 0 };
+    const delivered = await send(target).catch(() => false);
+    sending = false;
+    if (delivered) sent = target;
+    if (sameBackground(wanted, sent)) return;
+    if (delivered) void flush();
+    else {
+      retry = setTimeout(() => void flush(), retryMs);
+      retry.unref();
+    }
+  };
+  return (background) => {
+    wanted = background;
+    void flush();
+  };
+}
