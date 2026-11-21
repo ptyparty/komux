@@ -1011,6 +1011,15 @@ describe("Workspace", () => {
       expect(workspace.turns.get(2)?.prompt).toMatchObject({ by: "sent" });
     });
 
+    test("a sent prompt that never arrives doesn't mark a later one", () => {
+      const workspace = twoTabs();
+      workspace.expectSentPrompt(2);
+      workspace.markTurn(2, "prompt", true);
+      workspace.markTurn(2, "end", false);
+      workspace.markTurn(2, "prompt", false);
+      expect(workspace.turns.get(2)?.prompt).toMatchObject({ by: "you" });
+    });
+
     test("background work is kept until the agent says it changed or goes away", () => {
       const workspace = twoTabs();
       workspace.setAgentState(1, "done", "Started three agents");

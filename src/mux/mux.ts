@@ -414,7 +414,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
         ...(tab.opened?.args ? { args: tab.opened.args } : {}),
       })),
       focus: workspace.tabs.length > 0 ? { tabId: workspace.tab.id, paneId: workspace.focused } : undefined,
-      agents: [...new Set([...workspace.agents.keys(), ...paneSessions.keys(), ...nativeClaudes.keys(), ...workspace.background.keys()])].flatMap((paneId) => {
+      agents: [...new Set([...workspace.agents.keys(), ...paneSessions.keys(), ...nativeClaudes.keys(), ...workspace.background.keys(), ...workspace.turns.keys()])].flatMap((paneId) => {
         const tab = workspace.tabOf(paneId);
         if (!tab) return [];
         const state = workspace.agents.get(paneId) ?? "idle";

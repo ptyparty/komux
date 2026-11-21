@@ -402,7 +402,8 @@ export class Workspace {
     if (!this.tabOf(id)) return;
     const turn = { ...this.turns.get(id) };
     const n = ++this.turnCount;
-    if (mark === "prompt") turn.prompt = { n, by: wakeup ? "task" : this.sentPrompts.delete(id) ? "sent" : "you", at: this.now() };
+    const sent = this.sentPrompts.delete(id);
+    if (mark === "prompt") turn.prompt = { n, by: wakeup ? "task" : sent ? "sent" : "you", at: this.now() };
     else turn.end = { n, toast: reply === undefined ? "none" : (toast ?? "full"), at: this.now() };
     this.turns.set(id, turn);
   }

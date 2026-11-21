@@ -21,7 +21,7 @@ const maxReply = 8000;
 export function stateForEvent(input: HookInput): StateUpdate | undefined {
   switch (input.hook_event_name) {
     case "UserPromptSubmit":
-      return isWakeup(input.prompt) ? { state: "working", wakeup: true, turn: "prompt" } : { state: "working", turn: "prompt" };
+      return { state: "working", ...(isWakeup(input.prompt) ? { wakeup: true } : {}), turn: "prompt" };
     case "Stop": {
       const message = typeof input.last_assistant_message === "string" && input.last_assistant_message.trim() ? input.last_assistant_message : undefined;
       const toast = message === undefined ? undefined : replyToast(message);
