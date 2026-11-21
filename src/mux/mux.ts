@@ -420,7 +420,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
         const state = workspace.agents.get(paneId) ?? "idle";
         const name = workspace.paneNames.get(paneId) ?? workspace.jobStatus(paneId)?.name;
         const background = workspace.background.get(paneId);
-        return [{ paneId, tabId: tab.id, state, ...(asking.has(paneId) ? { asking: true } : {}), ...(name ? { name } : {}), ...(paneSessions.has(paneId) ? { sessionId: paneSessions.get(paneId) } : {}), ...(background ? { background } : {}) }];
+        const turn = workspace.turns.get(paneId);
+        return [{ paneId, tabId: tab.id, state, ...(asking.has(paneId) ? { asking: true } : {}), ...(name ? { name } : {}), ...(paneSessions.has(paneId) ? { sessionId: paneSessions.get(paneId) } : {}), ...(background ? { background } : {}), ...(turn?.prompt ? { prompt: turn.prompt } : {}), ...(turn?.end ? { turnEnd: turn.end } : {}) }];
       }),
       jobs: workspace.jobs.filter((job) => tabIds.has(job.tabId)).map((job) => ({ id: job.id, tabId: job.tabId, name: job.name, state: job.state, code: job.code, agent: agentJobs.has(job.id), ...(job.startedBy === undefined ? {} : { startedBy: job.startedBy }) })),
       toasts: workspace.toasts().flatMap((toast): ToastFacts[] => {
@@ -585,8 +586,9 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return { ok: true, result: { wasZoomed: was } };
         }
         case "agent.state": {
-          const { paneId, state, detail, sessionId, reply, toast, wakeup, background } = request.params;
+          const { paneId, state, detail, sessionId, reply, toast, wakeup, turn, background } = request.params;
           if (sessionId) trackSession(paneId, sessionId, state === "clear");
+          if (turn) workspace.markTurn(paneId, turn, wakeup ?? false, reply, toast);
           if (background && state !== "clear") workspace.setBackground(paneId, background);
           const notify = workspace.setAgentState(paneId, state === "clear" ? undefined : state, reply, toast, wakeup);
           if (notify) {
@@ -621,6 +623,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
               }
               const waiting = claudes.find((id) => workspace.dormant.has(id));
               if (waiting !== undefined) {
+                if (prompt) workspace.expectSentPrompt(waiting);
                 await sendLine(nativeClaudes.get(waiting)!, { start: { ...(resume ? { resume } : {}), ...(prompt ? { prompt } : {}) } });
                 return { ok: true, result: { paneId: waiting } };
               }

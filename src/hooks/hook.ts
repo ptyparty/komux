@@ -6,7 +6,7 @@ import { AskStore, type AskOwner, type AskStatus, type UnseenResult } from "../a
 import type { FormResult } from "../form/controller.ts";
 import type { FormSpec } from "../form/schema.ts";
 import { countBackground, type Background } from "../mux/background.ts";
-import { ControlError, sendControl, type ControlRequest, type QuietToast } from "../mux/control.ts";
+import { ControlError, sendControl, type ControlRequest, type QuietToast, type TurnMark } from "../mux/control.ts";
 import { attachedPaneEnv } from "./attached.ts";
 
 export type HookInput = { hook_event_name?: string; message?: string; notification_type?: string; last_assistant_message?: unknown; [key: string]: unknown };
@@ -14,19 +14,19 @@ export type HookInput = { hook_event_name?: string; message?: string; notificati
 type AgentStateRequest = Extract<ControlRequest, { method: "agent.state" }>;
 type AgentStateName = AgentStateRequest["params"]["state"];
 
-type StateUpdate = { state: AgentStateName; detail?: string; reply?: string; toast?: QuietToast; sessionId?: string; wakeup?: boolean; background?: Background };
+type StateUpdate = { state: AgentStateName; detail?: string; reply?: string; toast?: QuietToast; sessionId?: string; wakeup?: boolean; turn?: TurnMark; background?: Background };
 
 const maxReply = 8000;
 
 export function stateForEvent(input: HookInput): StateUpdate | undefined {
   switch (input.hook_event_name) {
     case "UserPromptSubmit":
-      return isWakeup(input.prompt) ? { state: "working", wakeup: true } : { state: "working" };
+      return isWakeup(input.prompt) ? { state: "working", wakeup: true, turn: "prompt" } : { state: "working", turn: "prompt" };
     case "Stop": {
       const message = typeof input.last_assistant_message === "string" && input.last_assistant_message.trim() ? input.last_assistant_message : undefined;
       const toast = message === undefined ? undefined : replyToast(message);
       const background = countBackground(input.background_tasks);
-      return { state: "done", reply: message?.slice(0, maxReply), ...(toast ? { toast } : {}), ...(background ? { background } : {}) };
+      return { state: "done", reply: message?.slice(0, maxReply), turn: "end", ...(toast ? { toast } : {}), ...(background ? { background } : {}) };
     }
     case "SessionEnd":
       return { state: "clear" };
@@ -426,9 +426,9 @@ async function reportSession(pane: AskOwner, sessionId: string): Promise<void> {
 }
 
 export async function reportState(pane: AskOwner, state: AgentStateName, update: Omit<StateUpdate, "state"> = {}): Promise<void> {
-  const { detail, sessionId, reply, toast, wakeup, background } = update;
+  const { detail, sessionId, reply, toast, wakeup, turn, background } = update;
   try {
-    await sendControl(pane.socket, { method: "agent.state", params: { paneId: pane.paneId, state, detail, sessionId, reply, toast, wakeup, background } }, 1000);
+    await sendControl(pane.socket, { method: "agent.state", params: { paneId: pane.paneId, state, detail, sessionId, reply, toast, wakeup, turn, background } }, 1000);
   } catch (error) {
     if (!(error instanceof ControlError)) throw error;
   }

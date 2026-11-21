@@ -981,6 +981,36 @@ describe("Workspace", () => {
       expect(workspace.setAgentState(99, "done")).toBe(false);
     });
 
+    test("turns record who prompted and how the reply toasted", () => {
+      const workspace = twoTabs();
+      workspace.markTurn(1, "prompt", false);
+      expect(workspace.turns.get(1)?.prompt).toMatchObject({ by: "you" });
+      workspace.markTurn(1, "end", false, "Built it");
+      expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "full" });
+      workspace.markTurn(1, "prompt", true);
+      expect(workspace.turns.get(1)?.prompt).toMatchObject({ by: "task" });
+      workspace.markTurn(1, "end", false, "Checked", "brief");
+      expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "brief" });
+      workspace.markTurn(1, "end", false);
+      expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "none" });
+      workspace.expectSentPrompt(2);
+      workspace.markTurn(2, "prompt", false);
+      workspace.markTurn(2, "end", false, "Started", "none");
+      workspace.markTurn(2, "prompt", false);
+      expect(workspace.turns.get(2)).toMatchObject({ prompt: { by: "you" }, end: { toast: "none" } });
+      workspace.markTurn(99, "prompt", false);
+      expect(workspace.turns.has(99)).toBe(false);
+      workspace.setAgentState(1, undefined);
+      expect(workspace.turns.has(1)).toBe(false);
+    });
+
+    test("a prompt sent through komux is told apart from one you typed", () => {
+      const workspace = twoTabs();
+      workspace.expectSentPrompt(2);
+      workspace.markTurn(2, "prompt", false);
+      expect(workspace.turns.get(2)?.prompt).toMatchObject({ by: "sent" });
+    });
+
     test("background work is kept until the agent says it changed or goes away", () => {
       const workspace = twoTabs();
       workspace.setAgentState(1, "done", "Started three agents");

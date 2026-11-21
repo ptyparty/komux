@@ -2,10 +2,10 @@ import { rmSync } from "node:fs";
 import type { Socket } from "bun";
 import { sameBackground, type Background } from "./background.ts";
 import type { PaneId } from "./layout.ts";
-import type { AgentState, JobState } from "./workspace.ts";
+import type { AgentState, AgentTurn, JobState, PromptSource, TurnToast } from "./workspace.ts";
 
 export type TabFacts = { id: number; number: number; name: string; dir: string; labels?: Record<string, string>; layout?: string; args?: Record<string, string> };
-export type AgentFacts = { paneId: PaneId; tabId: number; state: AgentState | "idle"; asking?: boolean; name?: string; sessionId?: string; background?: Background };
+export type AgentFacts = { paneId: PaneId; tabId: number; state: AgentState | "idle"; asking?: boolean; name?: string; sessionId?: string; background?: Background; prompt?: AgentTurn["prompt"]; turnEnd?: AgentTurn["end"] };
 export type JobFacts = { id: PaneId; tabId: number; name: string; state: JobState; code?: number | null; agent: boolean; startedBy?: PaneId };
 export type ToastFacts = { kind: "reply" | "job"; id: PaneId; tabId: number };
 export type World = { tabs: TabFacts[]; focus: { tabId: number; paneId: PaneId } | undefined; agents: AgentFacts[]; jobs: JobFacts[]; toasts: ToastFacts[] };
@@ -17,6 +17,8 @@ export type StreamEvent =
   | { type: "tab.closed"; tabId: number }
   | { type: "focus"; tabId: number; paneId: PaneId }
   | { type: "agent.state"; agent: AgentFacts }
+  | { type: "agent.prompt"; paneId: PaneId; tabId: number; sessionId?: string; by: PromptSource }
+  | { type: "agent.turn"; paneId: PaneId; tabId: number; sessionId?: string; toast: TurnToast }
   | { type: "agent.gone"; paneId: PaneId; tabId: number }
   | { type: "job.started"; job: JobFacts }
   | { type: "job.finished"; job: JobFacts }
@@ -40,7 +42,10 @@ export function worldChanges(before: World, after: World): StreamEvent[] {
   const newAgents = new Map(after.agents.map((agent) => [agent.paneId, agent]));
   for (const agent of after.agents) {
     const old = oldAgents.get(agent.paneId);
+    const turns = turnChanges(old, agent);
+    events.push(...turns.before);
     if (!old || old.state !== agent.state || old.asking !== agent.asking || old.tabId !== agent.tabId || old.sessionId !== agent.sessionId || old.name !== agent.name || !sameBackground(old.background, agent.background)) events.push({ type: "agent.state", agent });
+    events.push(...turns.after);
   }
   for (const agent of before.agents) if (!newAgents.has(agent.paneId)) events.push({ type: "agent.gone", paneId: agent.paneId, tabId: agent.tabId });
 
@@ -62,6 +67,14 @@ export function worldChanges(before: World, after: World): StreamEvent[] {
   for (const tab of before.tabs) if (!newTabs.has(tab.id)) events.push({ type: "tab.closed", tabId: tab.id });
   if (after.focus && (before.focus?.tabId !== after.focus.tabId || before.focus.paneId !== after.focus.paneId)) events.push({ type: "focus", ...after.focus });
   return events;
+}
+
+function turnChanges(old: AgentFacts | undefined, agent: AgentFacts): { before: StreamEvent[]; after: StreamEvent[] } {
+  const where = { paneId: agent.paneId, tabId: agent.tabId, ...(agent.sessionId ? { sessionId: agent.sessionId } : {}) };
+  const prompt: StreamEvent | undefined = agent.prompt && agent.prompt.n !== old?.prompt?.n ? { type: "agent.prompt", ...where, by: agent.prompt.by } : undefined;
+  const end: StreamEvent | undefined = agent.turnEnd && agent.turnEnd.n !== old?.turnEnd?.n ? { type: "agent.turn", ...where, toast: agent.turnEnd.toast } : undefined;
+  if (prompt && end && agent.turnEnd!.n < agent.prompt!.n) return { before: [end, prompt], after: [] };
+  return { before: prompt ? [prompt] : [], after: end ? [end] : [] };
 }
 
 export class EventStream {

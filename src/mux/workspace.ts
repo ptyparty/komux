@@ -4,7 +4,7 @@ import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type Dra
 import { keyName, leaderKey, lookup, showKey, type Binding, type Command, type Key, type Mode } from "./keymap.ts";
 import type { AppKeys } from "./context.ts";
 import { fuzzyScore, paletteEntries, rankEntries, type Palette, type PaletteEntry } from "./palette.ts";
-import type { QuietToast } from "./control.ts";
+import type { QuietToast, TurnMark } from "./control.ts";
 import { agentBadges, agentColors, badgeColor, commandBadges, commandColors, type Badge } from "./badges.ts";
 import { replyChoices, type ReplyChoice } from "./peek.ts";
 import { expandHome, findRepo, looksLikePath, resolveTarget, type Project } from "./projects.ts";
@@ -47,6 +47,9 @@ export type ScriptState = {
 
 export const agentStates = ["working", "waiting", "done", "failed"] as const;
 export type AgentState = (typeof agentStates)[number];
+export type PromptSource = "you" | "task" | "sent";
+export type TurnToast = "full" | "brief" | "none";
+export type AgentTurn = { prompt?: { n: number; by: PromptSource; at: number }; end?: { n: number; toast: TurnToast; at: number } };
 
 export type CommandState = "running" | "succeeded" | "failed";
 
@@ -129,6 +132,9 @@ export class Workspace {
   private readonly beforeTurn = new Map<PaneId, AgentState | undefined>();
   private readonly quieted = new Set<PaneId>();
   readonly wakeups = new Map<PaneId, number>();
+  readonly turns = new Map<PaneId, AgentTurn>();
+  private readonly sentPrompts = new Set<PaneId>();
+  private turnCount = 0;
   readonly activities = new Map<PaneId, string>();
   readonly background = new Map<PaneId, Background>();
   private readonly restarting = new Set<PaneId>();
@@ -388,6 +394,19 @@ export class Workspace {
     if (binding.then && !this.palette) this.mode = binding.then;
   }
 
+  expectSentPrompt(id: PaneId): void {
+    this.sentPrompts.add(id);
+  }
+
+  markTurn(id: PaneId, mark: TurnMark, wakeup: boolean, reply?: string, toast?: QuietToast): void {
+    if (!this.tabOf(id)) return;
+    const turn = { ...this.turns.get(id) };
+    const n = ++this.turnCount;
+    if (mark === "prompt") turn.prompt = { n, by: wakeup ? "task" : this.sentPrompts.delete(id) ? "sent" : "you", at: this.now() };
+    else turn.end = { n, toast: reply === undefined ? "none" : (toast ?? "full"), at: this.now() };
+    this.turns.set(id, turn);
+  }
+
   setAgentState(id: PaneId, state: AgentState | undefined, reply?: string, toast?: QuietToast, wakeup = false): boolean {
     if (!this.tabOf(id)) return false;
     if (state === undefined) {
@@ -396,6 +415,8 @@ export class Workspace {
       this.quieted.delete(id);
       this.wakeups.delete(id);
       this.background.delete(id);
+      this.turns.delete(id);
+      this.sentPrompts.delete(id);
       return false;
     }
     this.markAgent(id);
@@ -1401,6 +1422,8 @@ export class Workspace {
     this.beforeTurn.delete(id);
     this.quieted.delete(id);
     this.wakeups.delete(id);
+    this.turns.delete(id);
+    this.sentPrompts.delete(id);
     this.commands.delete(id);
     this.activities.delete(id);
     this.background.delete(id);

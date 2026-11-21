@@ -25,8 +25,9 @@ function restore(key: string, value: string | undefined): void {
 
 describe("komux hook", () => {
   test("events map to agent states", () => {
-    expect(stateForEvent({ hook_event_name: "UserPromptSubmit" })).toEqual({ state: "working" });
-    expect(stateForEvent({ hook_event_name: "Stop" })).toEqual({ state: "done" });
+    expect(stateForEvent({ hook_event_name: "UserPromptSubmit" })).toEqual({ state: "working", turn: "prompt" });
+    expect(stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>done</task-notification>" })).toEqual({ state: "working", wakeup: true, turn: "prompt" });
+    expect(stateForEvent({ hook_event_name: "Stop" })).toEqual({ state: "done", turn: "end" });
     expect(stateForEvent({ hook_event_name: "SessionEnd" })).toEqual({ state: "clear" });
     expect(stateForEvent({ hook_event_name: "Notification", notification_type: "permission_prompt", message: "needs permission" })).toEqual({
       state: "waiting",
@@ -42,22 +43,22 @@ describe("komux hook", () => {
       { id: "a1", type: "subagent", status: "running", description: "review" },
       { id: "b1", type: "shell", status: "running", description: "build" },
     ];
-    expect(stateForEvent({ hook_event_name: "Stop", last_assistant_message: "Started two", background_tasks })).toEqual({ state: "done", reply: "Started two", background: { agents: 1, tasks: 1 } });
-    expect(stateForEvent({ hook_event_name: "Stop", background_tasks: [] })).toEqual({ state: "done", background: { agents: 0, tasks: 0 } });
+    expect(stateForEvent({ hook_event_name: "Stop", last_assistant_message: "Started two", background_tasks })).toEqual({ state: "done", reply: "Started two", turn: "end", background: { agents: 1, tasks: 1 } });
+    expect(stateForEvent({ hook_event_name: "Stop", background_tasks: [] })).toEqual({ state: "done", turn: "end", background: { agents: 0, tasks: 0 } });
     expect(stateForEvent({ hook_event_name: "Stop" })).not.toHaveProperty("background");
   });
 
   test("a prompt that is a task notification starts a wakeup turn", () => {
     const prompt = (text: string) => stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: text });
-    expect(prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")).toEqual({ state: "working", wakeup: true });
-    expect(prompt("why does <task-notification> show up?")).toEqual({ state: "working" });
+    expect(prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")).toEqual({ state: "working", wakeup: true, turn: "prompt" });
+    expect(prompt("why does <task-notification> show up?")).toEqual({ state: "working", turn: "prompt" });
   });
 
   test("a reply's last line can ask for a brief toast or none", () => {
     const stop = (message: string) => stateForEvent({ hook_event_name: "Stop", last_assistant_message: message });
-    expect(stop("Done.\n\n**KOMUX: NO TOAST**\n")).toEqual({ state: "done", reply: "Done.\n\n**KOMUX: NO TOAST**\n", toast: "none" });
+    expect(stop("Done.\n\n**KOMUX: NO TOAST**\n")).toEqual({ state: "done", reply: "Done.\n\n**KOMUX: NO TOAST**\n", turn: "end", toast: "none" });
     expect(stop("Build passed.\nkomux: brief toast")).toMatchObject({ toast: "brief" });
-    expect(stop("Shall I start?")).toEqual({ state: "done", reply: "Shall I start?" });
+    expect(stop("Shall I start?")).toEqual({ state: "done", reply: "Shall I start?", turn: "end" });
     expect(stop("KOMUX: NO TOAST\nbut then more")).not.toHaveProperty("toast");
     expect(stop(`${"x".repeat(9000)}\nKOMUX: BRIEF TOAST`)).toMatchObject({ toast: "brief", reply: "x".repeat(8000) });
   });
@@ -135,7 +136,7 @@ describe("komux hook", () => {
       restore("KOMUX_SOCKET", previousSocket);
       restore("KOMUX_PANE_ID", previousPane);
     }
-    expect(requests).toEqual([{ method: "agent.state", params: { paneId: 7, state: "done" } }]);
+    expect(requests).toEqual([{ method: "agent.state", params: { paneId: 7, state: "done", turn: "end" } }]);
   });
 
   test("the wake hook waits for the pane's open form and returns its answer once", async () => {
@@ -208,7 +209,7 @@ describe("komux hook", () => {
       restore("KOMUX_PANE_ID", previousPane);
     }
     expect(requests.map((request) => request.method)).toEqual(["agent.state", "agent.state", "popup.open", "agent.state"]);
-    expect(requests[0]).toEqual({ method: "agent.state", params: { paneId: 7, state: "working" } });
+    expect(requests[0]).toEqual({ method: "agent.state", params: { paneId: 7, state: "working", turn: "prompt" } });
     expect(requests[2]).toMatchObject({ params: { title: "Allow Bash?", paneId: 7 } });
     expect(owners).toEqual([undefined]);
   });

@@ -60,6 +60,27 @@ describe("worldChanges", () => {
     expect(worldChanges(world, { ...emptyWorld }).map((event) => event.type)).toEqual(["agent.gone", "job.closed", "tab.closed"]);
   });
 
+  test("reports a prompt before the agent starts working, and a turn end after it stops", () => {
+    const idle: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", sessionId: "s" }] };
+    const prompted: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "working", sessionId: "s", prompt: { n: 1, by: "you", at: 5 } }] };
+    const ended: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", sessionId: "s", prompt: { n: 1, by: "you", at: 5 }, turnEnd: { n: 2, toast: "brief", at: 6 } }] };
+    expect(worldChanges(idle, prompted).map((event) => event.type)).toEqual(["agent.prompt", "agent.state"]);
+    expect(worldChanges(idle, prompted)[0]).toEqual({ type: "agent.prompt", paneId: 2, tabId: 1, sessionId: "s", by: "you" });
+    expect(worldChanges(prompted, ended).map((event) => event.type)).toEqual(["agent.state", "agent.turn"]);
+    expect(worldChanges(prompted, ended)[1]).toEqual({ type: "agent.turn", paneId: 2, tabId: 1, sessionId: "s", toast: "brief" });
+  });
+
+  test("reports a quiet turn that left the agent's state alone, in the order it happened", () => {
+    const before: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", prompt: { n: 1, by: "you", at: 1 }, turnEnd: { n: 2, toast: "full", at: 2 } }] };
+    const woke: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", prompt: { n: 3, by: "task", at: 3 }, turnEnd: { n: 4, toast: "none", at: 4 } }] };
+    expect(worldChanges(before, woke)).toEqual([
+      { type: "agent.prompt", paneId: 2, tabId: 1, by: "task" },
+      { type: "agent.turn", paneId: 2, tabId: 1, toast: "none" },
+    ]);
+    const next: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "working", prompt: { n: 6, by: "you", at: 6 }, turnEnd: { n: 5, toast: "full", at: 5 } }] };
+    expect(worldChanges(woke, next).map((event) => event.type)).toEqual(["agent.turn", "agent.prompt", "agent.state"]);
+  });
+
   test("reports nothing when nothing changed", () => {
     expect(worldChanges(world, structuredClone(world))).toEqual([]);
   });
