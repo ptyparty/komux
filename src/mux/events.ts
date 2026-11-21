@@ -10,8 +10,10 @@ export type JobFacts = { id: PaneId; tabId: number; name: string; state: JobStat
 export type ToastFacts = { kind: "reply" | "job"; id: PaneId; tabId: number };
 export type World = { tabs: TabFacts[]; focus: { tabId: number; paneId: PaneId } | undefined; agents: AgentFacts[]; jobs: JobFacts[]; toasts: ToastFacts[] };
 
+export const streamFeatures = ["turns"];
+
 export type StreamEvent =
-  | ({ type: "snapshot" } & World)
+  | ({ type: "snapshot"; features?: string[] } & World)
   | { type: "tab.opened"; tab: TabFacts }
   | { type: "tab.changed"; tab: TabFacts }
   | { type: "tab.closed"; tabId: number }
@@ -96,7 +98,7 @@ export class EventStream {
         open: (socket) => {
           if (this.subscribers.size === 0) this.world = this.current();
           this.subscribers.add(socket);
-          socket.write(this.line({ type: "snapshot", ...this.world }));
+          socket.write(this.line({ type: "snapshot", features: streamFeatures, ...this.world }));
         },
         data: () => {},
         close: (socket) => void this.subscribers.delete(socket),

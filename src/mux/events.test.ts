@@ -109,7 +109,7 @@ describe("EventStream", () => {
     stream.sync();
     await waitFor(() => lines.length === 2);
     expect(lines).toEqual([
-      { session: "main", server: "s1", at: 42, type: "snapshot", ...world },
+      { session: "main", server: "s1", at: 42, type: "snapshot", features: ["turns"], ...world },
       { session: "main", server: "s1", at: 42, type: "tab.changed", tab: { ...tab, name: "renamed" } },
     ]);
     socket.end();
