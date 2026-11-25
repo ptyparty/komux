@@ -100,6 +100,7 @@ class FormView {
     frame.add(this.hints);
     renderer.root.add(frame);
     renderer.keyInput.on("keypress", this.onKey);
+    renderer.on("focused_renderable", this.onFocusedRenderable);
     controller.onChange = () => this.sync();
   }
 
@@ -129,12 +130,26 @@ class FormView {
     const action = keyToAction(key, focused, editorPosition(this.editorFor(focused)), this.controller.escape);
     if (!action) return this.page(key);
     key.preventDefault();
-    for (const view of this.views.values()) view.flush();
-    if (this.deferReason.plainText !== this.controller.deferReason) this.controller.dispatch({ type: "setDeferReason", value: this.deferReason.plainText });
+    this.flushEditors();
     this.controller.dispatch(action);
     this.sync();
     this.scrollToFocus();
   };
+
+  private readonly onFocusedRenderable = (renderable: unknown): void => {
+    if (!renderable) return;
+    const focusable = this.controller.focusables().find((candidate) => isEditing(candidate) && this.editorFor(candidate) === renderable);
+    if (focusable && this.controller.isFocused(focusable)) return;
+    this.flushEditors();
+    if (focusable) this.controller.dispatch({ type: "focus", focusable });
+    this.sync();
+    this.scrollToFocus();
+  };
+
+  private flushEditors(): void {
+    for (const view of this.views.values()) view.flush();
+    if (this.deferReason.plainText !== this.controller.deferReason) this.controller.dispatch({ type: "setDeferReason", value: this.deferReason.plainText });
+  }
 
   private page(key: KeyEvent): void {
     const direction = key.name === "pageup" ? -1 : key.name === "pagedown" ? 1 : 0;
@@ -147,6 +162,7 @@ class FormView {
     if (this.finished) return;
     this.finished = true;
     this.renderer.keyInput.off("keypress", this.onKey);
+    this.renderer.off("focused_renderable", this.onFocusedRenderable);
     this.resolve(result);
   }
 

@@ -70,6 +70,29 @@ describe("FormController", () => {
     expect(silent.result).toEqual({ status: "deferred" });
   });
 
+  test("focus moves to a listed focusable and ignores one that is not listed", () => {
+    const form = controllerFor([
+      { type: "choice", id: "decision", label: "Allow?", other: false, options: ["allow", "deny"] },
+      { type: "text", id: "reason", label: "Why?", when: 'selected(decision, "deny")' },
+    ]);
+    const reason = form.spec.elements[1]! as Extract<Focusable, { kind: "input" }>["element"];
+    form.dispatch({ type: "focus", focusable: { kind: "input", element: reason } });
+    expect(focusName(form.focused())).toBe("input:decision");
+    run(form, "down", "toggle");
+    form.dispatch({ type: "focus", focusable: { kind: "input", element: reason } });
+    expect(focusName(form.focused())).toBe("input:reason");
+  });
+
+  test("focusing away from the reason box closes it", () => {
+    const form = new FormController(parseFormSpec({ title: "Test", deferrable: true, elements: [{ type: "text", id: "name", label: "Name" }] }));
+    run(form, "next", "next", "activate");
+    expect(focusName(form.focused())).toBe("deferReason");
+    form.dispatch({ type: "focus", focusable: form.focusables()[0]! });
+    expect(focusName(form.focused())).toBe("input:name");
+    expect(form.deferring).toBe(false);
+    expect(form.focusables().map(focusName)).not.toContain("deferReason");
+  });
+
   test("in the reason box, Esc goes back to the button, moving away closes it, and ^S sends the deferral", () => {
     const form = new FormController(parseFormSpec({ title: "Test", deferrable: true, elements: [{ type: "confirm", id: "ok", label: "OK?" }] }));
     run(form, "next", "next", "activate", "cancel");

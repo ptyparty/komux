@@ -37,6 +37,7 @@ export type FormAction =
   | { type: "down" }
   | { type: "left" }
   | { type: "right" }
+  | { type: "focus"; focusable: Focusable }
   | { type: "toggle" }
   | { type: "activate" }
   | { type: "setText"; id: string; value: string }
@@ -189,6 +190,8 @@ export class FormController {
         return this.horizontal(-1);
       case "right":
         return this.horizontal(1);
+      case "focus":
+        return this.focusOn(action.focusable);
       case "toggle":
         return this.toggle();
       case "activate":
@@ -275,6 +278,13 @@ export class FormController {
     const target = focusables[Math.min(Math.max(index + delta, 0), focusables.length - 1)];
     if (target) this.focusKey = focusKeyOf(target);
     if (this.deferring && target?.kind !== "deferReason") this.deferring = false;
+  }
+
+  private focusOn(focusable: Focusable): void {
+    const target = this.focusables().find((candidate) => focusKeyOf(candidate) === focusKeyOf(focusable));
+    if (!target) return;
+    this.focusKey = focusKeyOf(target);
+    if (this.deferring && target.kind !== "deferReason") this.deferring = false;
   }
 
   private vertical(delta: number): void {

@@ -87,6 +87,23 @@ describe("form view", () => {
     expect(await result).toEqual({ status: "submitted", values: { env: "qa" } });
   });
 
+  test("clicking a revealed text field keeps it focused while typing", async () => {
+    const { setup, result } = await open([
+      { type: "choice", id: "decision", label: "Allow?", other: false, options: [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }] },
+      { type: "text", id: "reason", label: "Why?", placeholder: "Reason here", when: 'selected(decision, "deny")' },
+    ]);
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressKey(" ");
+    const frame = await renderedWith(setup, "Reason here");
+    const row = frame.split("\n").findIndex((line) => line.includes("Reason here"));
+    await setup.mockMouse.click(frame.split("\n")[row]!.indexOf("Reason here") + 2, row);
+    await setup.mockInput.typeText("too risky");
+    await setup.renderOnce();
+    expect(setup.captureCharFrame()).toContain("too risky");
+    setup.mockInput.pressKey("s", { ctrl: true });
+    expect(await result).toEqual({ status: "submitted", values: { decision: "deny", reason: "too risky" } });
+  });
+
   test("conditional elements appear when their condition holds", async () => {
     const { setup } = await open([
       { type: "confirm", id: "deploy", label: "Deploy?" },
