@@ -144,13 +144,13 @@ export function formatClock(date: Date, format: string): string {
   return format.replace(/dddd|ddd|YYYY|MMM|MM|DD|D|HH|mm|ss/g, (token) => tokens[token]!());
 }
 
-function systemRenderer(): () => string {
+function systemRenderer(): () => Promise<string> {
   let previous: CpuTimes | undefined;
-  return () => {
+  return async () => {
     const cpu = readCpu();
     const usage = previous ? busy(previous, cpu) : 0;
     previous = cpu;
-    return `cpu ${Math.round(usage * 100)}% mem ${Math.round(memoryUsed(readMemory()) * 100)}%`;
+    return `cpu ${Math.round(usage * 100)}% mem ${Math.round(memoryUsed(await readMemory()) * 100)}%`;
   };
 }
 
