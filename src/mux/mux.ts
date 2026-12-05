@@ -9,7 +9,8 @@ import type { ControlRequest, ControlResponse } from "./control.ts";
 import type { GraphicsRelay } from "./graphics.ts";
 import { findProjects } from "./projects.ts";
 import { askContext, askKeys, contextSocketPath, noContext, type ContextRequest } from "./context.ts";
-import { ConversationTitles, RecentTabs } from "./recent.ts";
+import { ConversationTitles } from "./recent.ts";
+import { WorkspaceStore } from "./workspace-store.ts";
 import { paneIds, type PaneId } from "./layout.ts";
 import { selfCommand } from "../ask/hosts.ts";
 import { Pane, type CommandEvent } from "./pane.ts";
@@ -245,7 +246,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
   };
 
   let pendingContext: ContextRequest | undefined;
-  const recentTabs = new RecentTabs();
+  const workspaceStore = new WorkspaceStore();
   const keyless = new Set<string>();
 
   const host: PaneHost = {
@@ -362,12 +363,14 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       });
     },
     sendKeys: (id, data) => panes.get(id)?.type(data),
-    recentTabs: () => recentTabs.list(),
+    workspaces: () => workspaceStore.list(),
+    saveWorkspace: (record) => workspaceStore.save(record),
+    deleteWorkspace: (id) => workspaceStore.delete(id),
+    paneSession: (id) => paneSessions.get(id),
     openBinding: (near, binding, key) => {
       const size = binding.width === undefined && binding.height === undefined ? undefined : { width: binding.width ?? 80, height: binding.height ?? 80 };
       openViewPopup(near, binding.popup!, binding.name ?? binding.popup![0]!, size, false, key);
     },
-    rememberTab: (tab) => recentTabs.remember(tab),
     redraw: (id) => panes.get(id)?.redraw(),
   };
 
@@ -489,7 +492,10 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     refresh();
   };
   renderer.keyInput.on("keypress", onKey);
-  const titles = setInterval(refresh, titleRefreshMs);
+  const titles = setInterval(() => {
+    workspace.snapshot();
+    refresh();
+  }, titleRefreshMs);
 
   function shutdown(): void {
     if (stopped) return;
@@ -498,7 +504,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     tray.stop();
     helpers.stop();
     events?.stop();
-    recentTabs.flush();
+    workspace.snapshot();
+    workspaceStore.flush();
     clearTimeout(popupTimer);
     clearTimeout(leaderTimer);
     clearTimeout(toastTimer);

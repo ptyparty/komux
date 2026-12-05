@@ -1,12 +1,12 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { komuxStateDir } from "../claude/hooks-setup.ts";
 import { pastSessions, projectDir } from "../claude/sessions.ts";
-import { openedKey, type RecentTab } from "./workspace.ts";
+import type { Opened } from "./workspace.ts";
+
+export type RecentTab = Opened & { title: string; at: number };
 
 const describeTtlMs = 60_000;
-const keptRecentTabs = 40;
-const saveDelayMs = 1000;
 
 export function recentTabsPath(): string {
   return join(komuxStateDir(), "recent-tabs.json");
@@ -32,54 +32,6 @@ export function parseRecentTabs(text: string): RecentTab[] {
     const validArgs = typeof args === "object" && args !== null && Object.values(args).every((value) => typeof value === "string") ? (args as Record<string, string>) : undefined;
     return [{ title, at, project: { name, dir, ...(typeof layout === "string" ? { layout } : {}) }, ...(validArgs ? { args: validArgs } : {}) }];
   });
-}
-
-export function saveRecentTabs(tabs: RecentTab[], path = recentTabsPath()): void {
-  const staging = `${path}.${process.pid}`;
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(staging, `${JSON.stringify(tabs)}\n`);
-    renameSync(staging, path);
-  } catch {
-    return;
-  }
-}
-
-export class RecentTabs {
-  private readonly pending = new Map<string, RecentTab>();
-  private timer: Timer | undefined;
-
-  constructor(
-    private readonly path = recentTabsPath(),
-    private readonly delayMs = saveDelayMs,
-  ) {}
-
-  list(): RecentTab[] {
-    return mergeRecentTabs(loadRecentTabs(this.path), [...this.pending.values()]);
-  }
-
-  remember(tab: RecentTab): void {
-    this.pending.set(openedKey(tab), tab);
-    this.timer ??= setTimeout(() => this.flush(), this.delayMs);
-  }
-
-  flush(): void {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    if (this.pending.size === 0) return;
-    saveRecentTabs(this.list(), this.path);
-    this.pending.clear();
-  }
-}
-
-export function mergeRecentTabs(...lists: RecentTab[][]): RecentTab[] {
-  const newest = new Map<string, RecentTab>();
-  for (const tab of lists.flat()) {
-    const key = openedKey(tab);
-    const kept = newest.get(key);
-    if (!kept || tab.at >= kept.at) newest.set(key, tab);
-  }
-  return [...newest.values()].sort((a, b) => b.at - a.at).slice(0, keptRecentTabs);
 }
 
 export class ConversationTitles {

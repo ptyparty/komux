@@ -1,6 +1,7 @@
 import { addToFirstTabs, inPaneTabs, selectPaneTab, leaf, neighbor, paneIds, paneRects, paneTabSibling, removePane, splitPane, swapPanes, addPaneTab, type Axis, type Direction, type LayoutNode, type PaneId } from "./layout.ts";
 import { hasBackground, sameBackground, type Background } from "./background.ts";
-import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type DrawerSpec, type JobSpec, type KeyBinding, type KeyMode, type LayoutEntry, type LayoutSpec } from "./config.ts";
+import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type DrawerSpec, type JobSpec, type KeyBinding, type KeyMode, type LayoutEntry, type LayoutSpec, type PaneSpec } from "./config.ts";
+import { newWorkspaceId, type Description, type SavedTab, type WorkspaceRecord } from "./workspace-store.ts";
 import { keyName, leaderKey, lookup, showKey, type Binding, type Command, type Key, type Mode } from "./keymap.ts";
 import type { AppKeys } from "./context.ts";
 import { fuzzyScore, paletteEntries, rankEntries, type Palette, type PaletteEntry } from "./palette.ts";
@@ -26,9 +27,11 @@ export type Tab = {
   opened?: Opened;
   labels?: Record<string, string>;
   focusedAt: number;
+  workspaceId: string;
+  createdAt: number;
+  described?: Description;
 };
-export type RecentTab = Opened & { title: string; at: number };
-export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; number?: number; at?: number; opened?: Opened };
+export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; number?: number; at?: number; opened?: Opened; workspaceId?: string };
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string };
@@ -102,9 +105,11 @@ export interface PaneHost {
   openWidget(index: number): void;
   askKeys(id: PaneId): void;
   sendKeys(id: PaneId, data: string): void;
-  recentTabs(): RecentTab[];
+  workspaces(): WorkspaceRecord[];
+  saveWorkspace(record: WorkspaceRecord): void;
+  deleteWorkspace(id: string): void;
+  paneSession(id: PaneId): string | undefined;
   openBinding(near: PaneId, binding: KeyBinding, key: string): void;
-  rememberTab(tab: RecentTab): void;
   redraw(id: PaneId): void;
 }
 
@@ -126,6 +131,8 @@ export class Workspace {
   clients = 1;
   selectedWidget = 0;
   readonly paneNames = new Map<PaneId, string>();
+  private readonly paneCommands = new Map<PaneId, string[] | undefined>();
+  private readonly lastSaved = new Map<string, string>();
   readonly popups: Popup[] = [];
   readonly agents = new Map<PaneId, AgentState>();
   readonly replies = new Map<PaneId, Reply[]>();
@@ -298,8 +305,59 @@ export class Workspace {
   }
 
   private remember(tab: Tab): void {
-    if (!tab.opened) return;
-    this.host.rememberTab({ ...tab.opened, title: tab.name, at: this.now() });
+    const project = tab.opened?.project ?? { name: tab.name, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "" };
+    const record: WorkspaceRecord = {
+      id: tab.workspaceId,
+      title: tab.name,
+      project,
+      ...(tab.opened?.args ? { args: tab.opened.args } : {}),
+      saved: this.saveTab(tab),
+      ...(tab.described ? { described: tab.described } : {}),
+      createdAt: tab.createdAt,
+      usedAt: tab.focusedAt,
+    };
+    const text = JSON.stringify(record);
+    if (this.lastSaved.get(record.id) === text) return;
+    this.lastSaved.set(record.id, text);
+    this.host.saveWorkspace(record);
+  }
+
+  snapshot(): void {
+    for (const tab of this.tabs) this.remember(tab);
+  }
+
+  private saveTab(tab: Tab): SavedTab {
+    const pane = (id: PaneId): PaneSpec => {
+      const session = this.host.paneSession(id);
+      const command = this.paneCommands.get(id);
+      const saved = command && session && runsClaude(command) ? resumeClaude(command, session) : command;
+      const name = this.paneNames.get(id);
+      const cwd = this.host.cwd(id) ?? tab.cwd;
+      return { ...(saved ? { command: saved } : {}), ...(name ? { name } : {}), ...(id === tab.layoutFocus ? { focus: true } : {}), ...(cwd ? { cwd } : {}) };
+    };
+    const spec = (node: LayoutNode): LayoutSpec => {
+      if (node.kind === "pane") return pane(node.id);
+      if (node.kind === "tabs") return { tabs: node.panes.map(pane) };
+      const children = node.children.map(spec);
+      return node.axis === "row" ? { row: children } : { column: children };
+    };
+    const jobs: JobSpec[] = [];
+    const start: number[] = [];
+    const layoutIds = new Set<PaneId>();
+    tab.layoutJobs.forEach((job, index) => {
+      const id = tab.layoutRuns.get(index);
+      if (id !== undefined) layoutIds.add(id);
+      const session = id === undefined ? undefined : this.host.paneSession(id);
+      if (session && runsClaude(job.command)) start.push(index);
+      jobs.push(session && runsClaude(job.command) ? { ...job, command: resumeClaude(job.command, session) } : job);
+    });
+    for (const job of this.tabJobs(tab)) {
+      const session = this.host.paneSession(job.id);
+      if (layoutIds.has(job.id) || !job.command || !session || !runsClaude(job.command)) continue;
+      start.push(jobs.length);
+      jobs.push({ name: job.name, command: resumeClaude(job.command, session), dock: job.dock });
+    }
+    return { layout: spec(tab.root), jobs, start, ...(tab.drawerSpec ? { drawer: tab.drawerSpec } : {}), ...(tab.labels ? { labels: tab.labels } : {}) };
   }
 
   leaderCardShown(): boolean {
@@ -1114,12 +1172,37 @@ export class Workspace {
   private showProject(project: Project, withJobs = true, args: Record<string, string> = {}): string | undefined {
     const opened = projectTab(this.config, project, args);
     if ("error" in opened) return opened.error;
-    const existing = this.tabs.findIndex((tab) => tab.name === opened.name);
-    if (existing >= 0) this.active = existing;
-    else {
-      this.openTab(project.dir, { ...opened, withJobs, opened: { project, ...(Object.keys(args).length > 0 ? { args } : {}) } });
-      this.remember(this.tab);
+    const wanted: Opened = { project, ...(Object.keys(args).length > 0 ? { args } : {}) };
+    const existing = this.tabs.findIndex((tab) => tab.name === opened.name || (tab.opened !== undefined && openedKey(tab.opened) === openedKey(wanted)));
+    if (existing >= 0) {
+      this.active = existing;
+      return undefined;
     }
+    const kept = this.host.workspaces().find((record) => !this.isOpen(record.id) && openedKey(record) === openedKey(wanted));
+    if (kept) return this.reopen(kept, withJobs);
+    this.openTab(project.dir, { ...opened, withJobs, opened: wanted });
+    return undefined;
+  }
+
+  isOpen(workspaceId: string): boolean {
+    return this.tabs.some((tab) => tab.workspaceId === workspaceId);
+  }
+
+  reopen(record: WorkspaceRecord, withJobs = true): string | undefined {
+    const open = this.tabs.findIndex((tab) => tab.workspaceId === record.id);
+    if (open >= 0) {
+      this.active = open;
+      return undefined;
+    }
+    const opened: Opened = { project: record.project, ...(record.args ? { args: record.args } : {}) };
+    const kept = { name: record.title, opened, workspaceId: record.id, createdAt: record.createdAt, ...(record.described ? { described: record.described } : {}) };
+    if (record.saved) {
+      this.openTab(record.project.dir, { ...kept, saved: record.saved, withJobs });
+      return undefined;
+    }
+    const fresh = projectTab(this.config, record.project, record.args ?? {});
+    if ("error" in fresh) return fresh.error;
+    this.openTab(record.project.dir, { ...fresh, ...kept, withJobs });
     return undefined;
   }
 
@@ -1132,6 +1215,7 @@ export class Workspace {
     tab.root = placement === "tab" ? addPaneTab(tab.root, anchor, id) : splitPane(tab.root, anchor, placement === "right" ? "row" : "column", id);
     tab.zoomed = false;
     if (options.name) this.paneNames.set(id, options.name);
+    this.paneCommands.set(id, command);
     this.host.create(id, options.cwd ?? this.host.cwd(near), command, tab.id);
     if (options.focus ?? true) {
       this.active = index;
@@ -1370,10 +1454,10 @@ export class Workspace {
       .map(({ tab, index }): SwitchEntry => ({ kind: "tab", name: tab.name, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, number: index + 1, at: tab.focusedAt, opened: tab.opened }));
     const openKeys = new Set(this.tabs.flatMap((tab) => (tab.opened ? [openedKey(tab.opened)] : [])));
     const closed = this.host
-      .recentTabs()
-      .filter((recent) => !openKeys.has(openedKey(recent)))
-      .sort((a, b) => b.at - a.at)
-      .map((recent): SwitchEntry => ({ kind: "closed", name: recent.title, dir: recent.project.dir, at: recent.at, opened: { project: recent.project, args: recent.args } }));
+      .workspaces()
+      .filter((record) => !this.isOpen(record.id))
+      .sort((a, b) => b.usedAt - a.usedAt)
+      .map((record): SwitchEntry => ({ kind: "closed", name: record.title, dir: record.project.dir, at: record.usedAt, opened: { project: record.project, args: record.args }, workspaceId: record.id }));
     const listedNames = new Set([...this.tabs.map((tab) => tab.name), ...closed.map((entry) => entry.name)]);
     const listedKeys = new Set([...openKeys, ...closed.map((entry) => openedKey(entry.opened!))]);
     const projects = this.projects()
@@ -1390,6 +1474,7 @@ export class Workspace {
       const spec = tab.drawerSpec ?? {};
       tab.drawer = { id, height: spec.height ?? drawerHeights.initial, open: false, zoomed: false };
       if (spec.name) this.paneNames.set(id, spec.name);
+      this.paneCommands.set(id, spec.command);
       this.host.create(id, this.host.cwd(tab.layoutFocus) ?? tab.cwd, spec.command, tab.id);
     }
     this.showDrawer(tab);
@@ -1412,6 +1497,7 @@ export class Workspace {
   }
 
   private forgetPane(id: PaneId): void {
+    this.paneCommands.delete(id);
     const draft = this.popups.find((popup) => popup.key === draftKey(id));
     if (draft) {
       this.host.destroy(draft.id);
@@ -1463,8 +1549,15 @@ export class Workspace {
     return rect.width * cols > rect.height * rows * 2.2 ? "row" : "column";
   }
 
-  private openTab(cwd: string | undefined, options: { name?: string; layout?: LayoutEntry; withJobs?: boolean; opened?: Opened } = {}): void {
+  private openTab(
+    cwd: string | undefined,
+    options: { name?: string; layout?: LayoutEntry; withJobs?: boolean; opened?: Opened; saved?: SavedTab; workspaceId?: string; createdAt?: number; described?: Description } = {},
+  ): void {
     const number = this.nextTabNumber++;
+    const entry: LayoutEntry | undefined = options.saved
+      ? { jobs: options.saved.jobs, layout: options.saved.layout, ...(options.saved.drawer ? { drawer: options.saved.drawer } : {}), ...(options.saved.labels ? { labels: options.saved.labels } : {}) }
+      : options.layout;
+    options = { ...options, layout: entry };
     const layout = options.layout?.layout ?? {};
     const tab: Tab = {
       id: number,
@@ -1480,11 +1573,16 @@ export class Workspace {
       opened: options.opened,
       ...(options.layout?.labels ? { labels: options.layout.labels } : {}),
       focusedAt: this.now(),
+      workspaceId: options.workspaceId ?? newWorkspaceId(),
+      createdAt: options.createdAt ?? this.now(),
+      ...(options.described ? { described: options.described } : {}),
     };
     this.tabs.splice(this.tabs.length === 0 ? 0 : this.active + 1, 0, tab);
     this.active = this.tabs.length === 1 ? 0 : this.active + 1;
     this.createLayoutPanes(tab);
-    if (options.withJobs ?? true) tab.layoutJobs.forEach((_, index) => this.runLayoutJob(tab, index));
+    const starting = (options.withJobs ?? true) ? (options.saved ? options.saved.start : tab.layoutJobs.map((_, index) => index)) : [];
+    for (const index of starting) if (index < tab.layoutJobs.length) this.runLayoutJob(tab, index);
+    this.remember(tab);
   }
 
   private createLayoutPanes(tab: Tab): void {
@@ -1492,7 +1590,8 @@ export class Workspace {
     Object.assign(tab, { root: plan.root, layoutFocus: plan.focus, zoomed: false });
     for (const pane of plan.panes) {
       if (pane.name) this.paneNames.set(pane.id, pane.name);
-      this.host.create(pane.id, tab.cwd, pane.command, tab.id);
+      this.paneCommands.set(pane.id, pane.command);
+      this.host.create(pane.id, pane.cwd ?? tab.cwd, pane.command, tab.id);
     }
   }
 
@@ -1564,6 +1663,7 @@ export class Workspace {
 
   private closeTab(): void {
     const index = this.active;
+    this.remember(this.tab);
     this.destroyTabPanes(this.tab);
     this.removeTab(index);
   }
@@ -1644,6 +1744,11 @@ export class Workspace {
           if (index >= 0) this.active = index;
           return;
         }
+        const record = entry?.workspaceId === undefined ? undefined : this.host.workspaces().find((candidate) => candidate.id === entry.workspaceId);
+        if (record) {
+          this.message = this.reopen(record, withJobs);
+          return this.selectFocusedTabs();
+        }
         if (entry?.opened) {
           this.message = this.showProject(entry.opened.project, withJobs, entry.opened.args);
           return this.selectFocusedTabs();
@@ -1716,4 +1821,24 @@ export function commandPopupKey(tabId: number, command: string[]): string {
 
 export function draftKey(target: PaneId): string {
   return `compose:${target}`;
+}
+
+export function runsClaude(command: string[]): boolean {
+  const program = command[0]?.split("/").pop();
+  return program === "claude" || (program === "komux" && command[1] === "claude");
+}
+
+export function resumeClaude(command: string[], session: string): string[] {
+  const kept: string[] = [];
+  for (let index = 0; index < command.length; index++) {
+    const arg = command[index]!;
+    if (arg === "--continue" || arg === "-c") continue;
+    if (arg === "--prompt" || arg === "--resume" || arg === "-r") {
+      if (command[index + 1] !== undefined && !command[index + 1]!.startsWith("-")) index++;
+      continue;
+    }
+    if (arg.startsWith("--prompt=") || arg.startsWith("--resume=")) continue;
+    kept.push(arg);
+  }
+  return [...kept, "--resume", session];
 }

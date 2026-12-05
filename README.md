@@ -99,7 +99,9 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 
 ### The tab switcher
 
-Ctrl Space Space (or Space in tab mode) lists the open tabs, most recently used first, then tabs closed recently, including the ones open when komux last quit, then the projects under `projects.roots`. Each row shows the tab's Claude state and the title of the latest Claude conversation in its directory. Typing filters by name, `1`–`9` on an empty filter jump straight to that tab, and Enter goes to the tab or opens the project. Space marks several projects to open at once, and Alt+Enter opens them without their layout's jobs. Recently closed tabs are kept in `$XDG_STATE_HOME/komux/recent-tabs.json`.
+Ctrl Space Space (or Space in tab mode) lists the open tabs, most recently used first, then closed tabs, including the ones open when komux last quit, then the projects under `projects.roots`. Each row shows the tab's Claude state and the title of the latest Claude conversation in its directory. Typing filters by name, `1`–`9` on an empty filter jump straight to that tab, and Enter goes to the tab or opens the project. Space marks several projects to open at once, and Alt+Enter opens them without their layout's jobs.
+
+Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers.
 
 ## How asks work
 
@@ -128,7 +130,7 @@ export default {
 
 Every project opened with `ide` gets an editor, a shell, and a [native Claude](#native-claude-experimental) docked below them. Claude waits there without starting until Alt c in the tab picks a conversation, so opening a project costs nothing until you talk to it.
 
-- **Named tabs:** `tabs: { home: { layout: "ide", cwd: "~/work" } }` defines a tab with its own layout and working directory. Named tabs appear in the tab switcher and work with `komux project`, so a closed one can be reopened, which also restarts its jobs.
+- **Named tabs:** `tabs: { home: { layout: "ide", cwd: "~/work" } }` defines a tab with its own layout and working directory. Named tabs appear in the tab switcher and work with `komux project`, so a closed one can be reopened.
 - **Args:** a layout with `args: ["pr"]` is opened by `komux project --layout pr-review --arg pr=12`, which fills `{pr}` into its commands, job names, drawer, and tab `name`, along with `{project}`. `name: "{project} #{pr}"` gives each PR its own tab, so the same args switch back to it. Such a layout can't be a project's or named tab's default.
 - **Labels:** `labels: { strand: "sc-{story}" }` tags the layout's tabs for other programs, such as ponpoko, which read them from the event stream. `{project}` and the args are filled in the same way.
 - **Repos:** `komux project --repo ptyparty/komux` opens the clone under `projects.roots` whose path ends in `ptyparty/komux`.

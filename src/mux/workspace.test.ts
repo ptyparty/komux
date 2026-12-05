@@ -4,7 +4,8 @@ import { configSchema } from "./config.ts";
 import type { ReplyChoice } from "./peek.ts";
 import type { Project } from "./projects.ts";
 import type { KeyBinding } from "./config.ts";
-import { draftKey, Workspace, openedKey, type InputKey, type PaneHost, type RecentTab } from "./workspace.ts";
+import { draftKey, resumeClaude, runsClaude, Workspace, type InputKey, type PaneHost } from "./workspace.ts";
+import type { WorkspaceRecord } from "./workspace-store.ts";
 
 class FakeHost implements PaneHost {
   created: [number, string | undefined][] = [];
@@ -130,12 +131,19 @@ class FakeHost implements PaneHost {
     this.bindings.push([near, binding]);
     this.bindingKeys.push(key);
   }
-  recent: RecentTab[] = [];
-  recentTabs(): RecentTab[] {
-    return this.recent;
+  records: WorkspaceRecord[] = [];
+  sessions = new Map<number, string>();
+  workspaces(): WorkspaceRecord[] {
+    return [...this.records].sort((a, b) => b.usedAt - a.usedAt);
   }
-  rememberTab(tab: RecentTab): void {
-    this.recent = [tab, ...this.recent.filter((kept) => openedKey(kept) !== openedKey(tab))];
+  saveWorkspace(record: WorkspaceRecord): void {
+    this.records = [record, ...this.records.filter((kept) => kept.id !== record.id)];
+  }
+  deleteWorkspace(id: string): void {
+    this.records = this.records.filter((kept) => kept.id !== id);
+  }
+  paneSession(id: number): string | undefined {
+    return this.sessions.get(id);
   }
   redrawn: number[] = [];
   redraw(id: number): void {
@@ -591,7 +599,7 @@ describe("Workspace", () => {
       ]);
     });
 
-    test("a closed named tab reopens with its layout and jobs", () => {
+    test("a closed named tab reopens with its layout, leaving its jobs to be started", () => {
       const host = new FakeHost();
       const workspace = new Workspace(host, "/home", config);
       workspace.active = 1;
@@ -601,6 +609,8 @@ describe("Workspace", () => {
       expect(workspace.tabs.map((tab) => tab.name)).toEqual(["logs"]);
       expect(workspace.openProject("dashboard")).toBeUndefined();
       expect(workspace.tabs.map((tab) => tab.name)).toEqual(["logs", "dashboard"]);
+      expect(host.layoutJobs().map(([command, , cwd]) => [command, cwd])).toEqual([[["dashboard", "serve"], "/home/me/dashboard"]]);
+      press(workspace, "ctrl+space", "j", "s");
       expect(host.layoutJobs().map(([command, , cwd]) => [command, cwd])).toEqual([
         [["dashboard", "serve"], "/home/me/dashboard"],
         [["dashboard", "serve"], "/home/me/dashboard"],
@@ -2130,7 +2140,7 @@ describe("tab switching", () => {
 
   test("closed tabs come back from the host after a restart", () => {
     const host = new FakeHost();
-    host.recent = [{ title: "merlot #12", project: { name: "merlot", dir: "/work/acme/merlot" }, at: 5 }];
+    host.records = [{ id: "w1", title: "merlot #12", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 5, usedAt: 5 }];
     const workspace = new Workspace(host);
     press(workspace, "ctrl+space", "space");
     expect(workspace.prompt?.candidates?.slice(0, 2).map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed merlot #12", "project penny"]);
@@ -2218,7 +2228,7 @@ describe("review fixes", () => {
     press(workspace, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace");
     type(workspace, "api");
     press(workspace, "return", "alt+1");
-    expect(host.recent.map((recent) => recent.title)).toEqual(["api"]);
+    expect(host.records.map((record) => record.title).sort()).toEqual(["Tab #1", "api"]);
     expect(workspace.switchEntries().map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab api", "project penny", "project penny-auth"]);
   });
 
@@ -2338,3 +2348,71 @@ describe("review fixes", () => {
   });
 });
 
+
+describe("workspaces", () => {
+  const ide = configSchema.parse({
+    projects: { layout: "ide" },
+    layouts: {
+      ide: {
+        labels: { strand: "{project}" },
+        jobs: [
+          { name: "claude", command: ["komux", "claude", "--mode", "auto", "--prompt", "hi"], dock: true },
+          { name: "server", command: ["serve"] },
+        ],
+        row: [{ command: ["remax"], focus: true }],
+      },
+    },
+  });
+
+  test("every tab is saved as a workspace, with its pane tree, directories and labels", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", ide);
+    workspace.openProject("merlot");
+    press(workspace, "ctrl+space", "p", "r");
+    workspace.snapshot();
+    const record = host.records.find((kept) => kept.title === "merlot")!;
+    expect(record.id).toBe(workspace.tab.workspaceId);
+    expect(record.project).toEqual({ name: "merlot", dir: "/work/acme/merlot" });
+    expect(record.saved?.labels).toEqual({ strand: "merlot" });
+    expect(record.saved?.layout).toEqual({ row: [{ command: ["remax"], cwd: "/work/2" }, { focus: true, cwd: "/work/5" }] });
+    expect(host.records.map((kept) => kept.title).sort()).toEqual(["Tab #1", "merlot"]);
+  });
+
+  test("a closed workspace reopens as it was left, resuming its Claude but not its other jobs", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", ide);
+    workspace.openProject("merlot");
+    const claude = host.jobs.find(([, command]) => command[1] === "claude")![0];
+    host.sessions.set(claude, "s1");
+    const id = workspace.tab.workspaceId;
+    press(workspace, "ctrl+space", "t", "x");
+    type(workspace, "merlot");
+    press(workspace, "return");
+    expect(workspace.isOpen(id)).toBe(false);
+    host.jobs = [];
+    expect(workspace.openProject("merlot")).toBeUndefined();
+    expect(workspace.tab.workspaceId).toBe(id);
+    expect(host.jobs.map(([, command]) => command)).toEqual([["komux", "claude", "--mode", "auto", "--resume", "s1"]]);
+    expect(host.created.at(-1)).toEqual([expect.any(Number), "/work/2"]);
+    expect(workspace.tab.labels).toEqual({ strand: "merlot" });
+  });
+
+  test("a closed workspace picked in the switcher reopens by its id, even when another shares its project", () => {
+    const host = new FakeHost();
+    host.records = [
+      { id: "old", title: "merlot (old)", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 1, usedAt: 1 },
+      { id: "new", title: "merlot", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 2, usedAt: 2 },
+    ];
+    const workspace = new Workspace(host, "/home", ide);
+    press(workspace, "ctrl+space", "space");
+    type(workspace, "old");
+    press(workspace, "return");
+    expect([workspace.tab.workspaceId, workspace.tab.name]).toEqual(["old", "merlot (old)"]);
+  });
+
+  test("a resumed Claude drops its first prompt and any earlier session", () => {
+    expect(resumeClaude(["komux", "claude", "--mode", "auto", "--prompt", "go", "--resume", "a"], "b")).toEqual(["komux", "claude", "--mode", "auto", "--resume", "b"]);
+    expect(resumeClaude(["claude", "--continue"], "b")).toEqual(["claude", "--resume", "b"]);
+    expect([runsClaude(["/usr/bin/claude"]), runsClaude(["komux", "claude"]), runsClaude(["komux", "ask"])]).toEqual([true, true, false]);
+  });
+});

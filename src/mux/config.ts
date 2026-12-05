@@ -8,7 +8,7 @@ import { expandHome, type Project } from "./projects.ts";
 import { keymap } from "./keymap.ts";
 import { defaultTray, trayEntry, type TrayEntry } from "./tray.ts";
 
-export type PaneSpec = { command?: string[]; name?: string; focus?: boolean };
+export type PaneSpec = { command?: string[]; name?: string; focus?: boolean; cwd?: string };
 export type SplitSpec = { row: LayoutSpec[] } | { column: LayoutSpec[] };
 export type TabsSpec = { tabs: PaneSpec[] };
 export type LayoutSpec = PaneSpec | SplitSpec | TabsSpec;
@@ -21,10 +21,11 @@ const paneSpec = z
     command: z.array(z.string()).min(1).optional().describe("Program and arguments; defaults to $SHELL"),
     name: z.string().optional(),
     focus: z.boolean().optional(),
+    cwd: z.string().optional().describe("Directory to start in; defaults to the tab's"),
   })
   .strict();
 
-const layoutSpec: z.ZodType<LayoutSpec> = z.lazy(() =>
+export const layoutSpec: z.ZodType<LayoutSpec> = z.lazy(() =>
   z.union([
     z.object({ row: z.array(layoutSpec).min(1) }).strict(),
     z.object({ column: z.array(layoutSpec).min(1) }).strict(),
@@ -33,7 +34,7 @@ const layoutSpec: z.ZodType<LayoutSpec> = z.lazy(() =>
   ]),
 );
 
-const jobSpec = z
+export const jobSpec = z
   .object({
     command: z.array(z.string()).min(1).describe("Program and arguments"),
     name: z.string().optional(),
@@ -41,7 +42,7 @@ const jobSpec = z
   })
   .strict();
 
-const drawerSpec = z
+export const drawerSpec = z
   .object({
     command: z.array(z.string()).min(1).optional().describe("Program and arguments; defaults to $SHELL"),
     name: z.string().optional(),
@@ -221,7 +222,7 @@ export async function loadConfig(path = configPath()): Promise<LoadedConfig> {
   }
 }
 
-export type PlannedPane = { id: PaneId; command?: string[]; name?: string };
+export type PlannedPane = { id: PaneId; command?: string[]; name?: string; cwd?: string };
 
 export function namedTabs(config: Config): Project[] {
   return Object.entries(config.tabs).map(([name, tab]) => ({ name, dir: expandHome(tab.cwd ?? config.defaultCwd ?? "~"), layout: tab.layout }));
@@ -254,7 +255,7 @@ function layoutName(config: Config, project: Project): string | undefined {
 }
 
 function fillLayout(entry: LayoutEntry, fill: (text: string) => string): LayoutEntry {
-  const fillPane = <T extends { command?: string[]; name?: string }>(pane: T): T => ({ ...pane, ...(pane.command ? { command: pane.command.map(fill) } : {}), ...(pane.name ? { name: fill(pane.name) } : {}) });
+  const fillPane = <T extends { command?: string[]; name?: string; cwd?: string }>(pane: T): T => ({ ...pane, ...(pane.command ? { command: pane.command.map(fill) } : {}), ...(pane.name ? { name: fill(pane.name) } : {}), ...(pane.cwd ? { cwd: fill(pane.cwd) } : {}) });
   const fillSpec = (spec: LayoutSpec): LayoutSpec => {
     if ("tabs" in spec) return { tabs: spec.tabs.map(fillPane) };
     if ("row" in spec) return { row: spec.row.map(fillSpec) };
@@ -289,7 +290,7 @@ export function planLayout(spec: LayoutSpec, allocate: () => PaneId): { root: La
   };
   const addPane = (node: PaneSpec): PaneId => {
     const id = allocate();
-    panes.push({ id, command: node.command, name: node.name });
+    panes.push({ id, command: node.command, name: node.name, ...(node.cwd ? { cwd: node.cwd } : {}) });
     if (node.focus && focus === undefined) focus = id;
     return id;
   };
