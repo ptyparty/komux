@@ -105,6 +105,8 @@ Alt u (or Ctrl Space Space, or Space in workspace mode) opens the workspace pick
 
 Typing filters the workspaces by title, description and directory, and offers a new workspace for each matching project under `projects.roots` that doesn't have one yet. A path offers a new workspace there. Space marks several to open at once, and Alt+Enter opens them without their layout's jobs. Ctrl n opens another workspace like the chosen one, Ctrl r renames it, and Ctrl d deletes it after a `y`, closing it first if it's running.
 
+When komux starts with no `startup` tabs and you have workspaces from before, it opens the picker as "Pick up a workspace". Picking one goes there instead of the fresh tab, which is then forgotten; Esc keeps the fresh tab.
+
 Workspace mode, Ctrl Space u, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
 
 Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers.

@@ -136,6 +136,7 @@ export class Workspace {
   readonly paneNames = new Map<PaneId, string>();
   private readonly paneCommands = new Map<PaneId, string[] | undefined>();
   private readonly lastSaved = new Map<string, string>();
+  private fresh: string | undefined;
   readonly popups: Popup[] = [];
   readonly agents = new Map<PaneId, AgentState>();
   readonly replies = new Map<PaneId, Reply[]>();
@@ -184,6 +185,12 @@ export class Workspace {
     for (const tab of startup) this.showProject(tab);
     this.active = 0;
     this.selectFocusedTabs();
+    if (startup.length === 0 && this.host.workspaces().some((record) => !this.isOpen(record.id))) {
+      this.fresh = this.tab.workspaceId;
+      this.openSwitcher();
+      this.prompt!.title = "Pick up a workspace";
+      this.prompt!.detail = "Esc starts a fresh one";
+    }
   }
 
   get tab(): Tab {
@@ -293,7 +300,15 @@ export class Workspace {
       return this.dispatchKey(key);
     } finally {
       this.selectFocusedTabs();
+      this.settleFresh();
     }
+  }
+
+  private settleFresh(): void {
+    if (this.fresh === undefined || this.prompt !== undefined) return;
+    const fresh = this.fresh;
+    this.fresh = undefined;
+    if (this.tab.workspaceId !== fresh && this.isOpen(fresh)) this.deleteWorkspace(fresh);
   }
 
   private selectFocusedTabs(): void {

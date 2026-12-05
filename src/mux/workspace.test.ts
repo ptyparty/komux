@@ -2489,4 +2489,24 @@ describe("workspaces", () => {
     expect(workspace.tab.described).toBeUndefined();
     expect(workspace.describeWorkspace("missing", { title: "x" })).toBe(false);
   });
+
+  test("with earlier workspaces and no startup tabs, komux offers to pick one up instead of the fresh tab", () => {
+    const records = () => [{ id: "old", title: "merlot", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 1, usedAt: 1 }];
+    const host = new FakeHost();
+    host.records = records();
+    const workspace = new Workspace(host, "/home");
+    expect(workspace.prompt?.title).toBe("Pick up a workspace");
+    const fresh = workspace.tab.workspaceId;
+    press(workspace, "return");
+    expect(workspace.tabs.map((tab) => tab.workspaceId)).toEqual(["old"]);
+    expect(host.records.some((record) => record.id === fresh)).toBe(false);
+
+    const kept = new FakeHost();
+    kept.records = records();
+    const declined = new Workspace(kept, "/home");
+    press(declined, "escape");
+    expect(declined.tabs.map((tab) => tab.name)).toEqual(["Tab #1"]);
+    expect(kept.records.map((record) => record.id)).toContain(declined.tab.workspaceId);
+    expect(new Workspace(new FakeHost(), "/home").prompt).toBeUndefined();
+  });
 });
