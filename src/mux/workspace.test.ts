@@ -273,7 +273,7 @@ describe("Workspace", () => {
     expect(workspace.focused).toBe(1);
   });
 
-  test("tab mode creates, cycles, moves, and jumps between tabs", () => {
+  test("tab mode creates, cycles and moves tabs", () => {
     const workspace = new Workspace(new FakeHost());
     press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "c");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "Tab #2", "Tab #3"]);
@@ -284,9 +284,6 @@ describe("Workspace", () => {
     expect(workspace.active).toBe(0);
     press(workspace, "n");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #2", "Tab #1", "Tab #3"]);
-    press(workspace, "3");
-    expect(workspace.active).toBe(2);
-    expect(workspace.mode).toBe("normal");
   });
 
   test("closing a tab requires typing its name", () => {
@@ -963,7 +960,8 @@ describe("Workspace", () => {
 
   test("Ctrl Space t a goes back to the previous tab", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "c", "ctrl+space", "t", "1");
+    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "c");
+    workspace.active = 0;
     expect(workspace.active).toBe(0);
     press(workspace, "ctrl+space", "t", "a");
     expect(workspace.active).toBe(2);
@@ -2103,14 +2101,11 @@ describe("tab switching", () => {
     expect(workspace.focused).not.toBe(focused);
   });
 
-  test("Alt 1 to 9 go straight to a tab", () => {
+  test("Alt and a number go to the pane, not to a tab", () => {
     const workspace = new Workspace(new FakeHost());
     workspace.openProject("merlot");
-    press(workspace, "alt+1");
-    expect(workspace.active).toBe(0);
-    press(workspace, "alt+2");
-    expect(workspace.active).toBe(1);
-    press(workspace, "alt+9");
+    expect(press(workspace, "alt+1")).toEqual([false]);
+    press(workspace, "ctrl+space", "1");
     expect(workspace.active).toBe(1);
   });
 
@@ -2123,7 +2118,7 @@ describe("tab switching", () => {
       workspace.openProject(name);
     }
     clock.now += 10;
-    press(workspace, "alt+2");
+    workspace.active = 1;
     clock.now += 10;
     press(workspace, "ctrl+space", "t", "x");
     type(workspace, "merlot");
@@ -2228,7 +2223,8 @@ describe("review fixes", () => {
     press(workspace, "ctrl+space", "t", "r");
     press(workspace, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace");
     type(workspace, "api");
-    press(workspace, "return", "alt+1");
+    press(workspace, "return");
+    workspace.active = 0;
     expect(host.records.map((record) => record.title).sort()).toEqual(["Tab #1", "api"]);
     expect(workspace.switchEntries().map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab api", "project penny", "project penny-auth"]);
   });
@@ -2442,7 +2438,7 @@ describe("workspaces", () => {
     const workspace = new Workspace(host, "/home", ide);
     workspace.openProject("merlot");
     const merlot = workspace.tab.workspaceId;
-    press(workspace, "alt+1");
+    workspace.active = 0;
     press(workspace, "alt+u", "ctrl+d");
     expect(workspace.prompt?.kind).toBe("delete-workspace");
     press(workspace, "n");
@@ -2465,7 +2461,8 @@ describe("workspaces", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host, "/home", ide);
     workspace.openProject("merlot");
-    press(workspace, "alt+1", "alt+u", "ctrl+r");
+    workspace.active = 0;
+    press(workspace, "alt+u", "ctrl+r");
     for (let n = 0; n < 6; n++) press(workspace, "backspace");
     type(workspace, "api");
     press(workspace, "return");

@@ -12,7 +12,7 @@ import type { Pane, PaneChrome } from "./pane.ts";
 import { agentBadges, agentColors, badgeColor, commandBadges, commandColors } from "./badges.ts";
 import { appColor, card, theme } from "./theme.ts";
 import type { Tray } from "./tray.ts";
-import type { AgentState, CommandState, SwitchEntry, Workspace } from "./workspace.ts";
+import type { AgentState, CommandState, SwitchEntry, Tab, Workspace } from "./workspace.ts";
 
 export class MuxView {
   private readonly body: BoxRenderable;
@@ -499,14 +499,19 @@ export class MuxView {
     const mode = this.workspace.mode;
     const label = mode === "custom" && this.workspace.keyMode ? this.workspace.keyMode.name : mode;
     const parts: Part[] = [bold(bg(theme.modes[mode])(fg(theme.background)(` ${label.toUpperCase()} `))), " "];
-    this.workspace.tabs.forEach((tab, index) => {
-      const active = index === this.workspace.active;
-      const paint = (part: Part) => (active ? bg(theme.raised)(part) : part);
-      const asking = this.workspace.popupsWaiting(tab) > 0 ? " ?" : "";
-      parts.push(paint(active ? bold(fg(theme.accent)(` ${index + 1}`)) : fg(theme.muted)(` ${index + 1}`)), paint(fg(active ? theme.text : theme.muted)(` ${tab.name}${asking}`)));
-      for (const badge of this.workspace.tabBadges(tab)) parts.push(paint(fg(badge.color)(` ${badge.text}`)));
-      parts.push(paint(" "), " ");
-    });
+    const current = this.workspace.tab;
+    const title = (tab: Tab) => `${tab.described?.title ?? tab.name}${this.workspace.popupsWaiting(tab) > 0 ? " ?" : ""}`;
+    parts.push(bold(fg(theme.text)(title(current))));
+    for (const badge of this.workspace.tabBadges(current)) parts.push(fg(badge.color)(` ${badge.text}`));
+    const needing = this.workspace.tabs.filter((tab) => tab !== current && (this.workspace.popupsWaiting(tab) > 0 || ["waiting", "failed", "done"].includes(this.workspace.tabAttention(tab) ?? "")));
+    if (needing.length > 0) {
+      parts.push(fg(theme.muted)("   need you:"));
+      needing.forEach((tab, index) => {
+        parts.push(fg(theme.muted)(`${index > 0 ? " ·" : ""} ${title(tab)}`));
+        for (const badge of this.workspace.tabBadges(tab)) parts.push(fg(badge.color)(` ${badge.text}`));
+      });
+    }
+    parts.push(" ");
     if (this.workspace.clients > 1) parts.push(fg(theme.warning)(` ${this.workspace.clients} terminals attached `));
     return styled(parts);
   }

@@ -21,7 +21,6 @@ export type Command =
   | { type: "rename-tab" }
   | { type: "cycle-tab"; delta: number }
   | { type: "move-tab"; delta: number }
-  | { type: "go-to-tab"; index: number }
   | { type: "detach" }
   | { type: "close-popup" }
   | { type: "next-attention" }
@@ -73,10 +72,6 @@ function directional(letters: Record<Direction, string>, prefix: string, name: s
   }));
 }
 
-function goToTabs(prefix: string, then?: Mode): Binding[] {
-  return Array.from({ length: 9 }, (_, index): Binding => ({ keys: [`${prefix}${index + 1}`], command: { type: "go-to-tab", index }, then }));
-}
-
 const enterMode = (key: string, mode: Mode, name: string): Binding => ({ keys: [key], command: { type: "mode", mode }, name });
 
 export const keymap: Record<Mode, ModeKeys> = {
@@ -86,7 +81,6 @@ export const keymap: Record<Mode, ModeKeys> = {
     bindings: [
       { keys: [leaderKey], command: { type: "mode", mode: "leader" } },
       ...directional(dvorak, "alt+", "focus", (direction) => ({ type: "focus", direction })),
-      ...goToTabs("alt+"),
       { keys: ["alt+o"], command: { type: "cycle-pane", delta: -1 }, name: "previous pane" },
       { keys: ["alt+e"], command: { type: "cycle-pane", delta: 1 }, name: "next pane" },
       { keys: ["alt+u"], command: { type: "switcher" }, name: "workspaces" },
@@ -111,7 +105,6 @@ export const keymap: Record<Mode, ModeKeys> = {
       enterMode("w", "tray", "tray"),
       enterMode("l", "locked", "lock keys"),
       { keys: ["space", "o"], command: { type: "switcher" }, then: "normal", name: "workspaces" },
-      ...goToTabs("", "normal"),
       { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last tab" },
       ...(Object.keys(dvorak) as Direction[]).map((direction): Binding => ({ keys: [direction], command: { type: "focus", direction }, then: "normal" })),
       { keys: ["n"], command: { type: "new-pane" }, then: "normal", name: "new pane" },
@@ -182,15 +175,13 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["shift+r"], command: { type: "restart-tab" }, then: "normal", name: "restart tab" },
       { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last tab" },
       { keys: ["w"], command: { type: "mode", mode: "tray" } },
-      ...goToTabs("", "normal"),
       { keys: ["?"], command: { type: "palette" } },
       backToNormal,
     ],
     hints: [
       { keys: "h s", description: "prev/next" },
       { keys: "t n", description: "move tab" },
-      { keys: "1–9", description: "go to" },
-      { keys: "␣", description: "switcher" },
+      { keys: "␣", description: "workspaces" },
       { keys: "a", description: "last" },
       { keys: "c", description: "new" },
       { keys: "x", description: "close" },
@@ -285,11 +276,10 @@ export const keymap: Record<Mode, ModeKeys> = {
 
 export const leaderGroups: KeyGroup[] = [
   {
-    title: "Tabs",
+    title: "Workspaces",
     hints: [
-      { keys: "␣", description: "switch…" },
-      { keys: "1–9", description: "go to tab" },
-      { keys: "a", description: "last tab" },
+      { keys: "␣", description: "workspaces…" },
+      { keys: "a", description: "last one" },
       { keys: "t", description: "tabs…" },
     ],
   },
@@ -333,7 +323,7 @@ export const leaderGroups: KeyGroup[] = [
 
 export const withoutLeader: Hint[] = [
   { keys: "Alt h/t/n/s", description: "focus" },
-  { keys: "Alt 1–9", description: "tab" },
+  { keys: "Alt u", description: "workspaces" },
   { keys: "Alt c", description: "Claude" },
   { keys: "Alt p", description: "peek" },
   { keys: "Alt j", description: "job" },

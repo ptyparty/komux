@@ -1329,9 +1329,6 @@ export class Workspace {
         return;
       case "move-tab":
         return this.moveTab(command.delta);
-      case "go-to-tab":
-        if (command.index < this.tabs.length) this.active = command.index;
-        return;
       case "detach":
         this.detachRequested = true;
         return;

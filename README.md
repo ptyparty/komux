@@ -79,7 +79,6 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 |---|---|
 | Alt h / t / n / s | focus the pane left, up, down, right |
 | Alt u | the workspace picker |
-| Alt 1–9 | go to tab N |
 | Alt o / e | previous / next pane |
 | Alt c, Alt C | message Claude, with what you're looking at |
 | Alt p, Alt j, Alt x | peek at a reply, hide or reopen a job or question, dismiss a toast |
@@ -89,7 +88,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | After Ctrl Space | |
 |---|---|
 | Space or o | the workspace picker |
-| 1–9, a | tab N, the last tab |
+| a | the last workspace |
 | ← ↓ ↑ →, n, x, f | focus, new pane, close pane, zoom |
 | r, b | run a job, send this pane to the background |
 | c, C, v, g | message Claude, about this, peek at a reply, the next agent that needs you |
@@ -99,6 +98,8 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | ? or / | every command |
 
 ### Workspaces
+
+The mode row shows the current workspace's title, as a plugin described it or else its tab name, with its badges. After it, `need you:` lists the other running workspaces with an agent waiting, finished or failed, or a question open. There are no tab numbers: you reach a workspace through the picker.
 
 Alt u (or Ctrl Space Space, or Space in tab mode) opens the workspace picker. It lists the workspaces that are running, most recently used first, then the ones that aren't, including the ones open when komux last quit. Each row shows the workspace's title, its Claude state and running jobs, and below it what's known about it: a description a plugin gave it, the latest Claude conversation in its directory, and the directory itself. `1`–`9` on an empty filter pick that row, and Enter goes there, reopening a workspace that isn't running.
 
