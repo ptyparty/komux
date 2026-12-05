@@ -98,10 +98,10 @@ export const keymap: Record<Mode, ModeKeys> = {
     about: "komux",
     bindings: [
       enterMode("p", "pane", "pane mode"),
-      enterMode("u", "workspace", "workspace mode"),
+      enterMode("w", "workspace", "workspace mode"),
       enterMode("j", "jobs", "jobs mode"),
       enterMode("s", "session", "session mode"),
-      enterMode("w", "tray", "tray"),
+      enterMode("i", "tray", "tray"),
       enterMode("l", "locked", "lock keys"),
       { keys: ["space", "o"], command: { type: "switcher" }, then: "normal", name: "workspaces" },
       { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last workspace" },
@@ -273,7 +273,7 @@ export const leaderGroups: KeyGroup[] = [
     hints: [
       { keys: "␣", description: "workspaces…" },
       { keys: "a", description: "last one" },
-      { keys: "u", description: "workspace…" },
+      { keys: "w", description: "workspace…" },
     ],
   },
   {
@@ -308,7 +308,7 @@ export const leaderGroups: KeyGroup[] = [
     hints: [
       { keys: "d", description: "detach" },
       { keys: "l", description: "lock keys" },
-      { keys: "w", description: "tray…" },
+      { keys: "i", description: "tray…" },
       { keys: "s", description: "session…" },
     ],
   },

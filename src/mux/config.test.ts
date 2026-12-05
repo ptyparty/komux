@@ -221,8 +221,8 @@ describe("plugins and keys", () => {
   });
 
   test("refuses modes on komux's own leader keys, modes on one key twice, and escape inside a mode", () => {
-    const own = configSchema.safeParse({ modes: [{ key: "u", name: "mine", keys: [{ key: "o", popup: ["a"] }] }] });
-    expect(JSON.stringify(own.error?.issues)).toContain("Ctrl Space u is komux's workspace mode");
+    const own = configSchema.safeParse({ modes: [{ key: "w", name: "mine", keys: [{ key: "o", popup: ["a"] }] }] });
+    expect(JSON.stringify(own.error?.issues)).toContain("Ctrl Space w is komux's workspace mode");
     const twice = configSchema.safeParse({
       modes: [{ key: "m", name: "mine", keys: [{ key: "o", popup: ["a"] }] }],
       plugins: [{ name: "ponpoko", modes: [{ key: "m", name: "ponpoko", keys: [{ key: "o", popup: ["b"] }] }] }],

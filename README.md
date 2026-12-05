@@ -71,7 +71,7 @@ The bottom bar lists the keys that work in the focused field.
 komux takes one key from the programs in its panes, **Ctrl Space**, plus a handful of Alt keys. Everything else, Ctrl+p, Ctrl+t, Ctrl+s, Ctrl+o and Ctrl+g included, goes to the program.
 
 - **The leader:** Ctrl Space, then a letter. Pause for a moment, or click `^␣ keys` at the right of the bar, and a card above the bar lists every group and its keys, with a column for the focused program's own commands when it offers them. Esc closes it, and Ctrl Space twice sends a Ctrl Space to the program.
-- **Modes:** `p` pane, `u` workspace, `j` jobs, `s` session and `w` tray each open a mode that lasts until Esc, so a stray key never drops you out of one. Its card stays above the bar while you're in it. One-shot keys such as `n` (new pane) run and return to normal.
+- **Modes:** `p` pane, `w` workspace, `j` jobs, `s` session and `i` tray each open a mode that lasts until Esc, so a stray key never drops you out of one. Its card stays above the bar while you're in it. One-shot keys such as `n` (new pane) run and return to normal.
 - **Every command by name:** `?` on the leader, or `/`, opens a palette of every komux command with its keys, filtered as you type; Enter runs one. `?` in a mode lists just that mode's commands. The focused program's commands are in the palette too, tagged with its name, and picking one types its keys into the pane.
 - **Locking:** Ctrl Space `l` sends every key to the program until Ctrl Space `l` again.
 
@@ -93,7 +93,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | r, b | run a job, send this pane to the background |
 | c, C, v, g | message Claude, about this, peek at a reply, the next agent that needs you |
 | d | detach |
-| p, u, j, s, w | pane, workspace, jobs, session and tray modes |
+| p, w, j, s, i | pane, workspace, jobs, session and tray modes |
 | l | lock |
 | ? or / | every command |
 
@@ -107,7 +107,7 @@ Typing filters the workspaces by title, description and directory, and offers a 
 
 When komux starts with no `startup` tabs and you have workspaces from before, it opens the picker as "Pick up a workspace". Picking one goes there instead of the fresh tab, which is then forgotten; Esc keeps the fresh tab.
 
-Workspace mode, Ctrl Space u, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
+Workspace mode, Ctrl Space w, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
 
 Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers.
 
@@ -261,7 +261,7 @@ Each pane keeps 50 MB of history by default, roughly 70,000 lines at 80 columns 
 
 ## Tray
 
-The right end of the mode bar holds the tray: by default a CPU and memory widget and a clock. Click a widget, or press Ctrl Space w, pick one with h/s, and press Enter, to open its popup. The system widget opens btop, htop, or top, whichever is installed first in that order.
+The right end of the mode bar holds the tray: by default a CPU and memory widget and a clock. Click a widget, or press Ctrl Space i, pick one with h/s, and press Enter, to open its popup. The system widget opens btop, htop, or top, whichever is installed first in that order.
 
 ```ts
 export default {
