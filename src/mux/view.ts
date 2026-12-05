@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { BoxRenderable, TextRenderable, bg, bold, fg, type CliRenderer, type StyledText } from "@opentui/core";
 import { styled, type Part } from "../ui/styled.ts";
 import { age } from "../claude/sessions.ts";
@@ -159,15 +160,20 @@ export class MuxView {
   }
 
   private entryLook(entry: SwitchEntry): EntryLook {
-    const detail = this.actions.conversationTitle(entry.dir);
+    const home = homedir();
+    const dir = entry.dir.startsWith(`${home}/`) ? `~${entry.dir.slice(home.length)}` : entry.dir;
+    const known = [entry.described?.detail, this.actions.conversationTitle(entry.dir), entry.kind === "project" ? undefined : dir].filter((part): part is string => part !== undefined && part !== "");
+    const detail = known.length > 0 ? known.join(" · ") : undefined;
     if (entry.kind === "tab") {
       const tab = this.workspace.tabs.find((candidate) => candidate.id === entry.tabId);
       const state = tab ? this.workspace.tabAttention(tab) : undefined;
-      if (!state) return { detail, aside: "open" };
-      return { badge: agentBadges[state], color: agentColors[state], detail, aside: `Claude ${agentLabels[state]}` };
+      const running = tab ? this.workspace.tabJobs(tab).filter((job) => job.state === "running" && !job.agent).length : 0;
+      const jobs = running > 0 ? `⏳${running} ` : "";
+      if (!state) return { detail, aside: `${jobs}running` };
+      return { badge: agentBadges[state], color: agentColors[state], detail, aside: `${jobs}Claude ${agentLabels[state]}` };
     }
     if (entry.kind === "closed" && entry.at !== undefined) return { detail, aside: closedAge(Date.now() - entry.at) };
-    return { detail, aside: "project" };
+    return { detail, aside: "new" };
   }
 
   private renderDrawer(popup: boolean): void {

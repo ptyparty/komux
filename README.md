@@ -78,6 +78,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | Without the leader | |
 |---|---|
 | Alt h / t / n / s | focus the pane left, up, down, right |
+| Alt u | the workspace picker |
 | Alt 1–9 | go to tab N |
 | Alt o / e | previous / next pane |
 | Alt c, Alt C | message Claude, with what you're looking at |
@@ -87,7 +88,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 
 | After Ctrl Space | |
 |---|---|
-| Space or o | the tab switcher |
+| Space or o | the workspace picker |
 | 1–9, a | tab N, the last tab |
 | ← ↓ ↑ →, n, x, f | focus, new pane, close pane, zoom |
 | r, b | run a job, send this pane to the background |
@@ -97,9 +98,11 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | l | lock |
 | ? or / | every command |
 
-### The tab switcher
+### Workspaces
 
-Ctrl Space Space (or Space in tab mode) lists the open tabs, most recently used first, then closed tabs, including the ones open when komux last quit, then the projects under `projects.roots`. Each row shows the tab's Claude state and the title of the latest Claude conversation in its directory. Typing filters by name, `1`–`9` on an empty filter jump straight to that tab, and Enter goes to the tab or opens the project. Space marks several projects to open at once, and Alt+Enter opens them without their layout's jobs.
+Alt u (or Ctrl Space Space, or Space in tab mode) opens the workspace picker. It lists the workspaces that are running, most recently used first, then the ones that aren't, including the ones open when komux last quit. Each row shows the workspace's title, its Claude state and running jobs, and below it what's known about it: a description a plugin gave it, the latest Claude conversation in its directory, and the directory itself. `1`–`9` on an empty filter pick that row, and Enter goes there, reopening a workspace that isn't running.
+
+Typing filters the workspaces by title, description and directory, and offers a new workspace for each matching project under `projects.roots` that doesn't have one yet. A path offers a new workspace there. Space marks several to open at once, and Alt+Enter opens them without their layout's jobs. Ctrl n opens another workspace like the chosen one, Ctrl r renames it, and Ctrl d deletes it after a `y`, closing it first if it's running.
 
 Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers.
 
@@ -130,13 +133,13 @@ export default {
 
 Every project opened with `ide` gets an editor, a shell, and a [native Claude](#native-claude-experimental) docked below them. Claude waits there without starting until Alt c in the tab picks a conversation, so opening a project costs nothing until you talk to it.
 
-- **Named tabs:** `tabs: { home: { layout: "ide", cwd: "~/work" } }` defines a tab with its own layout and working directory. Named tabs appear in the tab switcher and work with `komux project`, so a closed one can be reopened.
+- **Named tabs:** `tabs: { home: { layout: "ide", cwd: "~/work" } }` defines a tab with its own layout and working directory. Named tabs appear in the workspace picker and work with `komux project`, so a closed one can be reopened.
 - **Args:** a layout with `args: ["pr"]` is opened by `komux project --layout pr-review --arg pr=12`, which fills `{pr}` into its commands, job names, drawer, and tab `name`, along with `{project}`. `name: "{project} #{pr}"` gives each PR its own tab, so the same args switch back to it. Such a layout can't be a project's or named tab's default.
 - **Labels:** `labels: { strand: "sc-{story}" }` tags the layout's tabs for other programs, such as ponpoko, which read them from the event stream. `{project}` and the args are filled in the same way.
 - **Repos:** `komux project --repo ptyparty/komux` opens the clone under `projects.roots` whose path ends in `ptyparty/komux`.
 - **Startup:** `startup: ["home"]` opens those named tabs when a session starts, instead of a plain tab.
 - **Shared directory:** every pane and job in a tab gets `KOMUX_TAB_DIR`, a private directory for that tab, and `KOMUX_TAB_ID`, the tab's id in the event stream. A job can put its socket there for the tab's panes to find.
-- **Without jobs:** Alt+Enter in the tab switcher opens a project without starting its layout's jobs. Ctrl Space j s starts them later.
+- **Without jobs:** Alt+Enter in the workspace picker opens a project without starting its layout's jobs. Ctrl Space j s starts them later.
 - **Earlier configs:** layouts used to take `services`; rename them to `jobs`.
 
 From inside a pane, `komux pane open [--right|--below|--tab] [--name NAME] [--no-focus] -- COMMAND...` opens a pane beside it in the same tab and prints the new pane's id. With `--popup` (and optionally `--width`/`--height` in percent), the command opens over the tab at once and takes the keys. The popup closes when the command exits successfully. After a failure it stays up until the next key, so the error can be read.

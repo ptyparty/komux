@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { addToFirstTabs, inPaneTabs, selectPaneTab, leaf, neighbor, paneIds, paneRects, paneTabSibling, removePane, splitPane, swapPanes, addPaneTab, type Axis, type Direction, type LayoutNode, type PaneId } from "./layout.ts";
 import { hasBackground, sameBackground, type Background } from "./background.ts";
 import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type DrawerSpec, type JobSpec, type KeyBinding, type KeyMode, type LayoutEntry, type LayoutSpec, type PaneSpec } from "./config.ts";
@@ -31,7 +32,7 @@ export type Tab = {
   createdAt: number;
   described?: Description;
 };
-export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; number?: number; at?: number; opened?: Opened; workspaceId?: string };
+export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description };
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string };
@@ -67,7 +68,7 @@ const drawerHeights = { initial: 40, step: 10, min: 20, max: 80 };
 const leaderDelayMs = 300;
 
 export type Prompt = {
-  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job";
+  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job" | "rename-workspace" | "delete-workspace";
   title: string;
   detail?: string;
   text: string;
@@ -75,6 +76,7 @@ export type Prompt = {
   matches?: SwitchEntry[];
   marked?: SwitchEntry[];
   selected: number;
+  target?: string;
 };
 
 export type PanePlacement = "right" | "below" | "tab";
@@ -1442,28 +1444,82 @@ export class Workspace {
 
   private openSwitcher(): void {
     const candidates = this.switchEntries();
-    this.prompt = { kind: "switch", title: "Go to tab or project", detail: "most recent first", text: "", candidates, matches: candidates, marked: [], selected: 0 };
+    this.prompt = { kind: "switch", title: "Workspaces", detail: "most recent first", text: "", candidates, matches: rankSwitch("", candidates), marked: [], selected: 0 };
   }
 
   switchEntries(): SwitchEntry[] {
     const current = this.tab;
     const open = this.tabs
-      .map((tab, index) => ({ tab, index }))
-      .filter(({ tab }) => tab !== current)
-      .sort((a, b) => b.tab.focusedAt - a.tab.focusedAt)
-      .map(({ tab, index }): SwitchEntry => ({ kind: "tab", name: tab.name, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, number: index + 1, at: tab.focusedAt, opened: tab.opened }));
-    const openKeys = new Set(this.tabs.flatMap((tab) => (tab.opened ? [openedKey(tab.opened)] : [])));
-    const closed = this.host
-      .workspaces()
+      .filter((tab) => tab !== current)
+      .sort((a, b) => b.focusedAt - a.focusedAt)
+      .map((tab): SwitchEntry => ({ kind: "tab", name: tab.name, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, at: tab.focusedAt, opened: tab.opened, workspaceId: tab.workspaceId, ...(tab.described ? { described: tab.described } : {}) }));
+    const records = this.host.workspaces();
+    const closed = records
       .filter((record) => !this.isOpen(record.id))
       .sort((a, b) => b.usedAt - a.usedAt)
-      .map((record): SwitchEntry => ({ kind: "closed", name: record.title, dir: record.project.dir, at: record.usedAt, opened: { project: record.project, args: record.args }, workspaceId: record.id }));
-    const listedNames = new Set([...this.tabs.map((tab) => tab.name), ...closed.map((entry) => entry.name)]);
-    const listedKeys = new Set([...openKeys, ...closed.map((entry) => openedKey(entry.opened!))]);
+      .map((record): SwitchEntry => ({ kind: "closed", name: record.title, dir: record.project.dir, at: record.usedAt, opened: { project: record.project, args: record.args }, workspaceId: record.id, ...(record.described ? { described: record.described } : {}) }));
+    const kept = new Set([...records.map((record) => openedKey(record)), ...this.tabs.flatMap((tab) => (tab.opened ? [openedKey(tab.opened)] : []))]);
+    const names = new Set([...this.tabs.map((tab) => tab.name), ...records.map((record) => record.title)]);
     const projects = this.projects()
-      .filter((project) => !listedNames.has(project.name) && !listedKeys.has(openedKey({ project })))
+      .filter((project) => !names.has(project.name) && !kept.has(openedKey({ project })))
       .map((project): SwitchEntry => ({ kind: "project", name: project.name, dir: project.dir, opened: { project } }));
     return [...open, ...closed, ...projects];
+  }
+
+  private switchRecord(entry: SwitchEntry | undefined): WorkspaceRecord | undefined {
+    if (entry?.workspaceId === undefined) return undefined;
+    const tab = this.tabs.find((candidate) => candidate.workspaceId === entry.workspaceId);
+    if (tab) this.remember(tab);
+    return this.host.workspaces().find((record) => record.id === entry.workspaceId);
+  }
+
+  private switchAction(key: InputKey, prompt: Prompt): boolean {
+    if (!key.ctrl || !["n", "d", "r"].includes(key.name)) return false;
+    const entry = prompt.matches?.[prompt.selected];
+    const record = this.switchRecord(entry);
+    if (!record) {
+      this.message = "Pick a workspace first";
+      return true;
+    }
+    const title = record.described?.title ?? record.title;
+    if (key.name === "n") {
+      this.prompt = undefined;
+      this.message = this.newWorkspaceLike(record, !key.meta);
+    } else if (key.name === "d") {
+      this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}${this.isOpen(record.id) ? ", closing it" : ""}`, text: "", selected: 0, target: record.id };
+    } else {
+      this.prompt = { kind: "rename-workspace", title: "Rename workspace", text: record.title, selected: 0, target: record.id };
+    }
+    return true;
+  }
+
+  private newWorkspaceLike(record: WorkspaceRecord, withJobs: boolean): string | undefined {
+    const fresh = projectTab(this.config, record.project, record.args ?? {});
+    if ("error" in fresh) return fresh.error;
+    this.openTab(record.project.dir, { ...fresh, name: record.title, withJobs, opened: { project: record.project, ...(record.args ? { args: record.args } : {}) } });
+    return undefined;
+  }
+
+  deleteWorkspace(id: string): string | undefined {
+    const index = this.tabs.findIndex((tab) => tab.workspaceId === id);
+    if (index >= 0) {
+      if (this.tabs.length === 1) return "The only open workspace can't be deleted";
+      this.destroyTabPanes(this.tabs[index]!);
+      this.removeTab(index);
+    }
+    this.lastSaved.delete(id);
+    this.host.deleteWorkspace(id);
+    return undefined;
+  }
+
+  renameWorkspace(id: string, title: string): void {
+    const tab = this.tabs.find((candidate) => candidate.workspaceId === id);
+    if (tab) {
+      tab.name = title;
+      return this.remember(tab);
+    }
+    const record = this.host.workspaces().find((candidate) => candidate.id === id);
+    if (record) this.host.saveWorkspace({ ...record, title });
   }
 
   private toggleDrawer(): void {
@@ -1677,10 +1733,18 @@ export class Workspace {
 
   private editPrompt(key: InputKey): void {
     const prompt = this.prompt!;
+    if (prompt.kind === "delete-workspace") {
+      this.prompt = undefined;
+      if (key.sequence === "y" && prompt.target) this.message = this.deleteWorkspace(prompt.target) ?? "Deleted the workspace";
+      else this.message = "Kept the workspace";
+      if (!this.quit) this.openSwitcher();
+      return;
+    }
     if (key.name === "escape") {
       this.prompt = undefined;
       return;
     }
+    if (prompt.kind === "switch" && this.switchAction(key, prompt)) return;
     if (key.name === "return") {
       this.prompt = undefined;
       return this.commitPrompt(prompt, !key.meta);
@@ -1688,10 +1752,12 @@ export class Workspace {
     const matches = prompt.matches ?? [];
     if (prompt.kind === "switch" && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
       const index = Number(key.sequence) - 1;
+      if (index >= matches.length) {
+        this.message = `There is no row ${key.sequence}`;
+        return;
+      }
       this.prompt = undefined;
-      if (index < this.tabs.length) this.active = index;
-      else this.message = `There is no tab ${key.sequence}`;
-      return;
+      return this.commitPrompt({ ...prompt, selected: index, marked: [] }, true);
     }
     if (key.name === "up" || key.name === "down" || (key.ctrl && (key.name === "p" || key.name === "n"))) {
       const up = key.name === "up" || key.name === "p";
@@ -1721,6 +1787,11 @@ export class Workspace {
       case "rename-tab":
         if (text) this.tab.name = text;
         return this.remember(this.tab);
+      case "rename-workspace":
+        if (text && prompt.target) this.renameWorkspace(prompt.target, text);
+        return this.openSwitcher();
+      case "delete-workspace":
+        return;
       case "rename-pane":
         if (text) this.paneNames.set(this.focused, text);
         else this.paneNames.delete(this.focused);
@@ -1787,14 +1858,15 @@ function toggleMark(marked: SwitchEntry[], entry: SwitchEntry): SwitchEntry[] {
 
 function rankSwitch(query: string, entries: SwitchEntry[]): SwitchEntry[] {
   const needle = query.trim().toLowerCase();
-  if (needle === "") return entries;
+  if (needle === "") return entries.filter((entry) => entry.kind !== "project");
   const sections = { tab: 0, closed: 1, project: 2 };
   const scored = entries.flatMap((entry, index) => {
-    const score = entry.number !== undefined && String(entry.number) === needle ? 0 : fuzzyScore(needle, entry.name.toLowerCase());
-    return score === undefined ? [] : [{ entry, score, index }];
+    const texts = [entry.name, entry.described?.title, entry.described?.detail, basename(entry.dir)].filter((text): text is string => text !== undefined && text !== "");
+    const scores = texts.flatMap((text) => fuzzyScore(needle, text.toLowerCase()) ?? []);
+    return scores.length === 0 ? [] : [{ entry, score: Math.min(...scores), index }];
   });
   return scored
-    .sort((a, b) => a.score - b.score || sections[a.entry.kind] - sections[b.entry.kind] || a.entry.name.length - b.entry.name.length || a.index - b.index)
+    .sort((a, b) => sections[a.entry.kind] - sections[b.entry.kind] || a.score - b.score || a.entry.name.length - b.entry.name.length || a.index - b.index)
     .map(({ entry }) => entry);
 }
 

@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { styled, type Part } from "../ui/styled.ts";
 import { card, theme } from "./theme.ts";
 import { fit } from "./fit.ts";
+import { looksLikePath } from "./projects.ts";
 import type { Prompt, SwitchEntry } from "./workspace.ts";
 
 export type EntryLook = { badge?: string; color?: string; detail?: string; aside?: string };
@@ -64,60 +65,77 @@ export class Launcher {
     const marked = prompt.marked ?? [];
     const markedRows = marked.length > 0 ? marked.length + 2 : 0;
     const fixedRows = 2 + (this.detail.visible || switching ? 1 : 0) + 1 + 1 + markedRows + 2;
-    const shown = this.showMatches(prompt, Math.max(Math.floor(this.renderer.height * 0.75) - fixedRows, 3));
+    const path = switching && looksLikePath(prompt.text.trim());
+    const shown = path ? [] : this.showMatches(prompt, Math.max(Math.floor((Math.floor(this.renderer.height * 0.75) - fixedRows - 2) / 2), 3));
     const matches = prompt.matches;
     this.matches.visible = matches !== undefined;
-    if (matches) this.matches.content = shown.length > 0 ? styled(this.matchLines(prompt, shown, width)) : styled([fg(theme.muted)("No matching tabs or projects")]);
+    const lines = path ? [fg(theme.accent)("+ "), fg(theme.text)(`new workspace at ${prompt.text.trim()}`)] : shown.length > 0 ? this.matchLines(prompt, shown, width) : [fg(theme.muted)("No matching workspaces or projects")];
+    if (matches) this.matches.content = styled(lines);
     this.marked.visible = marked.length > 0;
     if (marked.length > 0) this.marked.content = styled(this.markedLines(marked, width));
     const keys: [string, string][] = matches
       ? [
           ["⏎", marked.length > 0 ? `open ${marked.length}` : "go"],
-          ["↑↓", "choose"],
-          ...(prompt.text === "" ? [["1–9", "jump"] as [string, string]] : []),
+          ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),
           ["␣", "mark"],
-          ["Alt ⏎", "without jobs"],
-          ["Esc", "close"],
+          ["^n", "new"],
+          ["^r", "rename"],
+          ["^d", "delete"],
+          ["Alt⏎", "no jobs"],
         ]
       : [
           ["Enter", "confirm"],
           ["Esc", "cancel"],
         ];
+    const footerWidth = (shown: [string, string][]) => shown.reduce((total, [key, label], index) => total + (index > 0 ? 2 : 0) + Bun.stringWidth(`${key} ${label}`), 0);
+    while (keys.length > 2 && footerWidth(keys) > width) keys.splice(keys.length - 1, 1);
     this.footer.content = styled(keys.flatMap(([key, label], index) => [...(index > 0 ? ["  "] : []), fg(theme.text)(key), fg(theme.muted)(` ${label}`)]));
-    const matchRows = matches ? Math.max(shown.length, 1) + 1 : 0;
+    const matchRows = matches ? Math.max(lines.filter((part) => part === "\n").length + 1, 1) + 1 : 0;
     this.box.height = 2 + (this.detail.visible || switching ? 1 : 0) + 1 + matchRows + markedRows + 2;
   }
 
   private matchLines(prompt: Prompt, shown: SwitchEntry[], width: number): Part[] {
-    return shown.flatMap((match, index) => [
-      ...(index > 0 ? ["\n"] : []),
-      ...this.entryRow(match, width, { selected: this.firstShown + index === prompt.selected, marked: prompt.marked?.some((mark) => mark.name === match.name) ?? false }),
-    ]);
+    const headings = { tab: undefined, closed: "not running", project: "new workspace" };
+    return shown.flatMap((match, index) => {
+      const before = index > 0 ? shown[index - 1]!.kind : this.firstShown > 0 ? prompt.matches![this.firstShown - 1]!.kind : undefined;
+      const heading = match.kind !== before && (before !== undefined || match.kind !== "tab") ? headings[match.kind] : undefined;
+      const absolute = this.firstShown + index;
+      return [
+        ...(index > 0 ? ["\n"] : []),
+        ...(heading ? [fg(theme.faint)(`  ─ ${heading} ${"─".repeat(Math.max(width - heading.length - 7, 0))}`), "\n"] : []),
+        ...this.entryRow(match, width, {
+          selected: absolute === prompt.selected,
+          marked: prompt.marked?.some((mark) => mark.name === match.name) ?? false,
+          number: prompt.text === "" && absolute < 9 ? absolute + 1 : undefined,
+        }),
+      ];
+    });
   }
 
   private markedLines(marked: SwitchEntry[], width: number): Part[] {
     return [fg(theme.muted)("To open"), ...marked.flatMap((entry) => ["\n", ...this.entryRow(entry, width, { selected: false, marked: true })])];
   }
 
-  private entryRow(entry: SwitchEntry, width: number, state: { selected: boolean; marked: boolean }): Part[] {
+  private entryRow(entry: SwitchEntry, width: number, state: { selected: boolean; marked: boolean; number?: number }): Part[] {
     const look = this.look(entry);
     const paint = (part: Part) => (state.selected ? bg(theme.selection)(part) : part);
     const lead = state.marked ? "✓ " : state.selected ? "▸ " : "  ";
-    const number = entry.number === undefined ? "   " : `${String(entry.number).padStart(2)} `;
-    const name = fit(entry.name, 22, true);
-    const badge = look.badge ? ` ${look.badge}` : "";
+    const number = state.number === undefined ? "   " : `${String(state.number).padStart(2)} `;
     const aside = look.aside ?? "";
-    const used = Bun.stringWidth(lead + number + name + badge) + 2;
-    const room = width - used - Bun.stringWidth(aside) - 2;
-    const detail = room >= 6 ? fit(look.detail ?? (entry.kind === "project" ? shortenHome(dirname(entry.dir)) : ""), room) : "";
-    const gap = Math.max(width - used - Bun.stringWidth(detail) - Bun.stringWidth(aside), 1);
+    const badge = look.badge ? ` ${look.badge}` : "";
+    const room = Math.max(width - Bun.stringWidth(lead + number + badge + aside) - 2, 8);
+    const name = fit(entry.kind === "project" ? `+ ${entry.name}` : (entry.described?.title ?? entry.name), room);
+    const gap = Math.max(width - Bun.stringWidth(lead + number + name + badge + aside), 1);
+    const indent = " ".repeat(Bun.stringWidth(lead + number));
+    const detail = fit(look.detail ?? (entry.kind === "project" ? shortenHome(dirname(entry.dir)) : shortenHome(entry.dir)), Math.max(width - indent.length, 8));
     return [
       paint(state.marked ? bold(fg(theme.accent)(lead)) : fg(theme.accent)(lead)),
       paint(fg(theme.muted)(number)),
       paint(state.selected ? bold(fg(theme.text)(name)) : fg(theme.text)(name)),
       paint(fg(look.color ?? theme.muted)(badge)),
-      paint(fg(theme.muted)(`  ${detail}`)),
       paint(fg(look.color ?? theme.faint)(`${" ".repeat(gap)}${aside}`)),
+      "\n",
+      paint(fg(theme.muted)(`${indent}${detail}${" ".repeat(Math.max(width - indent.length - Bun.stringWidth(detail), 0))}`)),
     ];
   }
 

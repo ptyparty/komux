@@ -457,8 +457,9 @@ describe("Workspace", () => {
     });
     const workspace = new Workspace(host, "/home", config);
     press(workspace, "ctrl+space", "t", "o");
-    expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual(["penny", "penny-auth", "merlot"]);
+    expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual([]);
     type(workspace, "pen");
+    expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual(["penny", "penny-auth"]);
     press(workspace, "tab");
     expect(workspace.prompt?.text).toBe("penny");
     press(workspace, "return");
@@ -2113,7 +2114,7 @@ describe("tab switching", () => {
     expect(workspace.active).toBe(1);
   });
 
-  test("the switcher lists open tabs most recent first, then closed tabs, then projects", () => {
+  test("the picker lists open workspaces most recent first, then closed ones", () => {
     const clock = { now: 0 };
     const host = new FakeHost();
     const workspace = new Workspace(host, undefined, undefined, () => clock.now);
@@ -2146,7 +2147,7 @@ describe("tab switching", () => {
     expect(workspace.prompt?.candidates?.slice(0, 2).map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed merlot #12", "project penny"]);
   });
 
-  test("a digit in the empty switcher jumps to that tab, and filters once there's text", () => {
+  test("a digit in the empty picker picks that row, and filters once there's text", () => {
     const workspace = new Workspace(new FakeHost());
     workspace.openProject("merlot");
     press(workspace, "ctrl+space", "space");
@@ -2414,5 +2415,65 @@ describe("workspaces", () => {
     expect(resumeClaude(["komux", "claude", "--mode", "auto", "--prompt", "go", "--resume", "a"], "b")).toEqual(["komux", "claude", "--mode", "auto", "--resume", "b"]);
     expect(resumeClaude(["claude", "--continue"], "b")).toEqual(["claude", "--resume", "b"]);
     expect([runsClaude(["/usr/bin/claude"]), runsClaude(["komux", "claude"]), runsClaude(["komux", "ask"])]).toEqual([true, true, false]);
+  });
+
+  test("the picker offers new workspaces only once you type, and not for projects that have one", () => {
+    const host = new FakeHost();
+    host.records = [{ id: "w", title: "penny", project: { name: "penny", dir: "/work/acme/penny" }, createdAt: 1, usedAt: 1 }];
+    const workspace = new Workspace(host, "/home");
+    press(workspace, "alt+u");
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed penny"]);
+    type(workspace, "pen");
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed penny", "project penny-auth"]);
+  });
+
+  test("the picker finds a workspace by the title it was described with", () => {
+    const host = new FakeHost();
+    host.records = [{ id: "w", title: "sc-52983", project: { name: "sc-52983", dir: "/work/stories/sc-52983" }, described: { title: "sc-52983 Rate agents on rates" }, createdAt: 1, usedAt: 1 }];
+    const workspace = new Workspace(host, "/home");
+    press(workspace, "alt+u");
+    type(workspace, "agents");
+    press(workspace, "return");
+    expect(workspace.tab.workspaceId).toBe("w");
+  });
+
+  test("Ctrl d deletes the chosen workspace after a y, closing it if it's open, and keeps it otherwise", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", ide);
+    workspace.openProject("merlot");
+    const merlot = workspace.tab.workspaceId;
+    press(workspace, "alt+1");
+    press(workspace, "alt+u", "ctrl+d");
+    expect(workspace.prompt?.kind).toBe("delete-workspace");
+    press(workspace, "n");
+    expect([workspace.prompt?.kind, workspace.isOpen(merlot)]).toEqual(["switch", true]);
+    press(workspace, "ctrl+d", "y");
+    expect([workspace.isOpen(merlot), host.records.some((record) => record.id === merlot)]).toEqual([false, false]);
+    workspace.snapshot();
+    expect(host.records.some((record) => record.id === merlot)).toBe(false);
+  });
+
+  test("the only open workspace can't be deleted", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    const only = workspace.tab.workspaceId;
+    expect(workspace.deleteWorkspace(only)).toBe("The only open workspace can't be deleted");
+    expect(workspace.quit).toBe(false);
+  });
+
+  test("Ctrl r renames the chosen workspace, and Ctrl n opens another like it", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", ide);
+    workspace.openProject("merlot");
+    press(workspace, "alt+1", "alt+u", "ctrl+r");
+    for (let n = 0; n < 6; n++) press(workspace, "backspace");
+    type(workspace, "api");
+    press(workspace, "return");
+    expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "api"]);
+    expect(workspace.prompt?.kind).toBe("switch");
+    press(workspace, "ctrl+n");
+    expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "api", "api"]);
+    expect(new Set(workspace.tabs.map((tab) => tab.workspaceId)).size).toBe(3);
+    expect(workspace.tab.opened?.project.name).toBe("merlot");
   });
 });

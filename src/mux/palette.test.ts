@@ -14,8 +14,8 @@ describe("palette", () => {
   test("lists each komux command once, under its shortest chord", () => {
     const entries = paletteEntries(undefined, undefined);
     const names = entries.map((entry) => entry.name);
-    expect(new Set(names.filter((name) => name === "switch tab or open project"))).toHaveProperty("size", 1);
-    expect(entries.find((entry) => entry.name === "switch tab or open project")?.keys).toBe("^␣ ␣");
+    expect(new Set(names.filter((name) => name === "workspaces"))).toHaveProperty("size", 1);
+    expect(entries.find((entry) => entry.name === "workspaces")?.keys).toBe("Alt u");
     expect(entries.find((entry) => entry.name === "quit komux")?.keys).toBe("^␣ s Q");
     expect(entries.find((entry) => entry.name === "drawer taller")?.keys).toBe("^␣ p e ↑");
   });
