@@ -77,6 +77,7 @@ export type Prompt = {
   marked?: SwitchEntry[];
   selected: number;
   target?: string;
+  fromPicker?: boolean;
 };
 
 export type PanePlacement = "right" | "below" | "tab";
@@ -1316,19 +1317,19 @@ export class Workspace {
       case "new-tab":
         return this.openTab(this.config.defaultCwd ? expandHome(this.config.defaultCwd) : this.host.cwd(this.focused));
       case "restart-tab":
-        this.prompt = { kind: "restart-tab", title: "Restart tab", detail: `Type "${this.tab.name}" to rebuild it from its layout`, text: "", selected: 0 };
+        this.prompt = { kind: "restart-tab", title: "Restart workspace", detail: `Type "${this.tab.name}" to rebuild it from its layout`, text: "", selected: 0 };
         return;
       case "close-tab":
-        this.prompt = { kind: "close-tab", title: "Close tab", detail: `Type "${this.tab.name}" to close it`, text: "", selected: 0 };
+        this.prompt = { kind: "close-tab", title: "Close workspace", detail: `Type "${this.tab.name}" to close it; it stays in Alt u`, text: "", selected: 0 };
         return;
       case "rename-tab":
-        this.prompt = { kind: "rename-tab", title: "Rename tab", text: this.tab.name, selected: 0 };
+        this.prompt = { kind: "rename-tab", title: "Rename workspace", text: this.tab.name, selected: 0 };
         return;
-      case "cycle-tab":
-        this.active = wrap(this.active + command.delta, this.tabs.length);
+      case "delete-workspace": {
+        const title = this.tab.described?.title ?? this.tab.name;
+        this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}, closing it`, text: "", selected: 0, target: this.tab.workspaceId };
         return;
-      case "move-tab":
-        return this.moveTab(command.delta);
+      }
       case "detach":
         this.detachRequested = true;
         return;
@@ -1384,7 +1385,7 @@ export class Workspace {
       case "last-tab": {
         const index = this.tabs.findIndex((tab) => tab.id === this.previousTabId);
         if (index >= 0) this.active = index;
-        else this.message = "No previous tab";
+        else this.message = "No previous workspace";
         return;
       }
       case "select-widget":
@@ -1483,9 +1484,9 @@ export class Workspace {
       this.prompt = undefined;
       this.message = this.newWorkspaceLike(record, !key.meta);
     } else if (key.name === "d") {
-      this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}${this.isOpen(record.id) ? ", closing it" : ""}`, text: "", selected: 0, target: record.id };
+      this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}${this.isOpen(record.id) ? ", closing it" : ""}`, text: "", selected: 0, target: record.id, fromPicker: true };
     } else {
-      this.prompt = { kind: "rename-workspace", title: "Rename workspace", text: record.title, selected: 0, target: record.id };
+      this.prompt = { kind: "rename-workspace", title: "Rename workspace", text: record.title, selected: 0, target: record.id, fromPicker: true };
     }
     return true;
   }
@@ -1714,14 +1715,6 @@ export class Workspace {
     if (started === 0) this.message = "All of this tab's layout jobs are running";
   }
 
-  private moveTab(delta: number): void {
-    const target = this.active + delta;
-    if (target < 0 || target >= this.tabs.length) return;
-    const [tab] = this.tabs.splice(this.active, 1);
-    this.tabs.splice(target, 0, tab!);
-    this.active = target;
-  }
-
   private removeTab(index: number): void {
     const tab = this.tabs[index]!;
     for (const job of this.tabJobs(tab)) this.closeJob(job.id);
@@ -1759,7 +1752,7 @@ export class Workspace {
       this.prompt = undefined;
       if (key.sequence === "y" && prompt.target) this.message = this.deleteWorkspace(prompt.target) ?? "Deleted the workspace";
       else this.message = "Kept the workspace";
-      if (!this.quit) this.openSwitcher();
+      if (prompt.fromPicker && !this.quit) this.openSwitcher();
       return;
     }
     if (key.name === "escape") {
@@ -1811,7 +1804,7 @@ export class Workspace {
         return this.remember(this.tab);
       case "rename-workspace":
         if (text && prompt.target) this.renameWorkspace(prompt.target, text);
-        return this.openSwitcher();
+        return prompt.fromPicker ? this.openSwitcher() : undefined;
       case "delete-workspace":
         return;
       case "rename-pane":
@@ -1823,11 +1816,11 @@ export class Workspace {
         return;
       case "close-tab":
         if (prompt.text === this.tab.name) return this.closeTab();
-        this.message = "Kept the tab";
+        this.message = "Kept the workspace open";
         return;
       case "restart-tab":
         if (prompt.text === this.tab.name) return this.restartTab();
-        this.message = "Left the tab running";
+        this.message = "Left the workspace running";
         return;
       case "switch": {
         if (prompt.marked && prompt.marked.length > 0) return this.openProjects(prompt.marked.flatMap((entry) => (entry.opened ? [entry.opened] : [])), withJobs);

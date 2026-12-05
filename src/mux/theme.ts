@@ -27,7 +27,7 @@ export const theme = {
     normal: komux,
     leader: komux,
     pane: "#5ad8cf",
-    tab: "#c89dff",
+    workspace: "#c89dff",
     session: "#ffc45e",
     jobs: "#ffa0c8",
     tray: "#6fcff5",

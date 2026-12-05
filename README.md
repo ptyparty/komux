@@ -71,7 +71,7 @@ The bottom bar lists the keys that work in the focused field.
 komux takes one key from the programs in its panes, **Ctrl Space**, plus a handful of Alt keys. Everything else, Ctrl+p, Ctrl+t, Ctrl+s, Ctrl+o and Ctrl+g included, goes to the program.
 
 - **The leader:** Ctrl Space, then a letter. Pause for a moment, or click `^␣ keys` at the right of the bar, and a card above the bar lists every group and its keys, with a column for the focused program's own commands when it offers them. Esc closes it, and Ctrl Space twice sends a Ctrl Space to the program.
-- **Modes:** `p` pane, `t` tab, `j` jobs, `s` session and `w` tray each open a mode that lasts until Esc, so a stray key never drops you out of one. Its card stays above the bar while you're in it. One-shot keys such as `n` (new pane) run and return to normal.
+- **Modes:** `p` pane, `u` workspace, `j` jobs, `s` session and `w` tray each open a mode that lasts until Esc, so a stray key never drops you out of one. Its card stays above the bar while you're in it. One-shot keys such as `n` (new pane) run and return to normal.
 - **Every command by name:** `?` on the leader, or `/`, opens a palette of every komux command with its keys, filtered as you type; Enter runs one. `?` in a mode lists just that mode's commands. The focused program's commands are in the palette too, tagged with its name, and picking one types its keys into the pane.
 - **Locking:** Ctrl Space `l` sends every key to the program until Ctrl Space `l` again.
 
@@ -93,7 +93,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | r, b | run a job, send this pane to the background |
 | c, C, v, g | message Claude, about this, peek at a reply, the next agent that needs you |
 | d | detach |
-| p, t, j, s, w | pane, tab, jobs, session and tray modes |
+| p, u, j, s, w | pane, workspace, jobs, session and tray modes |
 | l | lock |
 | ? or / | every command |
 
@@ -101,9 +101,11 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 
 The mode row shows the current workspace's title, as a plugin described it or else its tab name, with its badges. After it, `need you:` lists the other running workspaces with an agent waiting, finished or failed, or a question open. There are no tab numbers: you reach a workspace through the picker.
 
-Alt u (or Ctrl Space Space, or Space in tab mode) opens the workspace picker. It lists the workspaces that are running, most recently used first, then the ones that aren't, including the ones open when komux last quit. Each row shows the workspace's title, its Claude state and running jobs, and below it what's known about it: a description a plugin gave it, the latest Claude conversation in its directory, and the directory itself. `1`–`9` on an empty filter pick that row, and Enter goes there, reopening a workspace that isn't running.
+Alt u (or Ctrl Space Space, or Space in workspace mode) opens the workspace picker. It lists the workspaces that are running, most recently used first, then the ones that aren't, including the ones open when komux last quit. Each row shows the workspace's title, its Claude state and running jobs, and below it what's known about it: a description a plugin gave it, the latest Claude conversation in its directory, and the directory itself. `1`–`9` on an empty filter pick that row, and Enter goes there, reopening a workspace that isn't running.
 
 Typing filters the workspaces by title, description and directory, and offers a new workspace for each matching project under `projects.roots` that doesn't have one yet. A path offers a new workspace there. Space marks several to open at once, and Alt+Enter opens them without their layout's jobs. Ctrl n opens another workspace like the chosen one, Ctrl r renames it, and Ctrl d deletes it after a `y`, closing it first if it's running.
+
+Workspace mode, Ctrl Space u, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
 
 Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers.
 

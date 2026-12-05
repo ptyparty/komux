@@ -1,6 +1,6 @@
 import type { Axis, Direction } from "./layout.ts";
 
-export type Mode = "normal" | "leader" | "locked" | "pane" | "tab" | "session" | "tray" | "jobs" | "resize" | "custom";
+export type Mode = "normal" | "leader" | "locked" | "pane" | "workspace" | "session" | "tray" | "jobs" | "resize" | "custom";
 
 export type Command =
   | { type: "mode"; mode: Mode }
@@ -19,8 +19,7 @@ export type Command =
   | { type: "close-tab" }
   | { type: "restart-tab" }
   | { type: "rename-tab" }
-  | { type: "cycle-tab"; delta: number }
-  | { type: "move-tab"; delta: number }
+  | { type: "delete-workspace" }
   | { type: "detach" }
   | { type: "close-popup" }
   | { type: "next-attention" }
@@ -99,13 +98,13 @@ export const keymap: Record<Mode, ModeKeys> = {
     about: "komux",
     bindings: [
       enterMode("p", "pane", "pane mode"),
-      enterMode("t", "tab", "tab mode"),
+      enterMode("u", "workspace", "workspace mode"),
       enterMode("j", "jobs", "jobs mode"),
       enterMode("s", "session", "session mode"),
       enterMode("w", "tray", "tray"),
       enterMode("l", "locked", "lock keys"),
       { keys: ["space", "o"], command: { type: "switcher" }, then: "normal", name: "workspaces" },
-      { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last tab" },
+      { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last workspace" },
       ...(Object.keys(dvorak) as Direction[]).map((direction): Binding => ({ keys: [direction], command: { type: "focus", direction }, then: "normal" })),
       { keys: ["n"], command: { type: "new-pane" }, then: "normal", name: "new pane" },
       { keys: ["x"], command: { type: "close-pane" }, then: "normal", name: "close pane" },
@@ -160,34 +159,28 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: "e", description: "resize drawer" },
     ],
   },
-  tab: {
-    title: "tab",
-    about: "switch, arrange and manage tabs",
+  workspace: {
+    title: "workspace",
+    about: "open, close and manage workspaces",
     bindings: [
-      { keys: ["h", "left", "up"], command: { type: "cycle-tab", delta: -1 }, name: "previous tab" },
-      { keys: ["s", "right", "down"], command: { type: "cycle-tab", delta: 1 }, name: "next tab" },
-      { keys: ["t"], command: { type: "move-tab", delta: -1 }, name: "move tab left" },
-      { keys: ["n"], command: { type: "move-tab", delta: 1 }, name: "move tab right" },
       { keys: ["space", "o"], command: { type: "switcher" }, then: "normal", name: "workspaces" },
-      { keys: ["c"], command: { type: "new-tab" }, then: "normal", name: "new tab" },
-      { keys: ["x"], command: { type: "close-tab" }, then: "normal", name: "close tab" },
-      { keys: ["r"], command: { type: "rename-tab" }, then: "normal", name: "rename tab" },
-      { keys: ["shift+r"], command: { type: "restart-tab" }, then: "normal", name: "restart tab" },
-      { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last tab" },
-      { keys: ["w"], command: { type: "mode", mode: "tray" } },
+      { keys: ["c"], command: { type: "new-tab" }, then: "normal", name: "new workspace" },
+      { keys: ["x"], command: { type: "close-tab" }, then: "normal", name: "close workspace" },
+      { keys: ["r"], command: { type: "rename-tab" }, then: "normal", name: "rename workspace" },
+      { keys: ["shift+r"], command: { type: "restart-tab" }, then: "normal", name: "restart workspace" },
+      { keys: ["d"], command: { type: "delete-workspace" }, name: "delete workspace" },
+      { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last workspace" },
       { keys: ["?"], command: { type: "palette" } },
       backToNormal,
     ],
     hints: [
-      { keys: "h s", description: "prev/next" },
-      { keys: "t n", description: "move tab" },
-      { keys: "␣", description: "workspaces" },
+      { keys: "␣", description: "pick" },
       { keys: "a", description: "last" },
       { keys: "c", description: "new" },
       { keys: "x", description: "close" },
       { keys: "r", description: "rename" },
       { keys: "R", description: "restart" },
-      { keys: "o", description: "open project" },
+      { keys: "d", description: "delete" },
     ],
   },
   tray: {

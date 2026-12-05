@@ -191,7 +191,7 @@ describe("Workspace", () => {
     press(workspace, "alt+d");
     const first = workspace.tab.id;
     const focused = workspace.focused;
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     expect(workspace.focusTab(first)).toBe(true);
     expect(workspace.tab.id).toBe(first);
     expect(workspace.focused).toBe(focused);
@@ -258,7 +258,7 @@ describe("Workspace", () => {
   test("closing panes collapses the layout and the last pane closes the tab", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "p", "x");
+    press(workspace, "ctrl+space", "u", "c", "ctrl+space", "p", "x");
     expect(host.destroyed).toEqual([2]);
     expect(workspace.tabs).toHaveLength(1);
     press(workspace, "ctrl+space", "p", "x");
@@ -273,29 +273,26 @@ describe("Workspace", () => {
     expect(workspace.focused).toBe(1);
   });
 
-  test("tab mode creates, cycles and moves tabs", () => {
-    const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "c");
+  test("workspace mode makes a new workspace, and d deletes the current one after a y", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host);
+    press(workspace, "ctrl+space", "u", "c", "ctrl+space", "u", "c");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "Tab #2", "Tab #3"]);
-    expect(workspace.active).toBe(2);
-    press(workspace, "ctrl+space", "t", "h");
-    expect(workspace.active).toBe(1);
-    press(workspace, "s", "s");
-    expect(workspace.active).toBe(0);
-    press(workspace, "n");
-    expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #2", "Tab #1", "Tab #3"]);
+    const third = workspace.tab.workspaceId;
+    press(workspace, "ctrl+space", "u", "d", "y");
+    expect([workspace.isOpen(third), host.records.some((record) => record.id === third), workspace.tabs.length]).toEqual([false, false, 2]);
   });
 
   test("closing a tab requires typing its name", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "x");
-    expect(workspace.prompt).toMatchObject({ title: "Close tab", detail: 'Type "Tab #2" to close it' });
+    press(workspace, "ctrl+space", "u", "c", "ctrl+space", "u", "x");
+    expect(workspace.prompt).toMatchObject({ title: "Close workspace", detail: 'Type "Tab #2" to close it; it stays in Alt u' });
     type(workspace, "nope");
     press(workspace, "return");
     expect(workspace.tabs).toHaveLength(2);
-    expect(workspace.message).toBe("Kept the tab");
-    press(workspace, "ctrl+space", "t", "x");
+    expect(workspace.message).toBe("Kept the workspace open");
+    press(workspace, "ctrl+space", "u", "x");
     type(workspace, "Tab #2");
     press(workspace, "return");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1"]);
@@ -304,7 +301,7 @@ describe("Workspace", () => {
 
   test("renaming tabs and panes", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "r");
+    press(workspace, "ctrl+space", "u", "r");
     for (let i = 0; i < 6; i++) press(workspace, "backspace");
     type(workspace, "api");
     press(workspace, "return");
@@ -396,10 +393,10 @@ describe("Workspace", () => {
     expect(workspace.mode).toBe("pane");
   });
 
-  test("a popup belongs to the asking pane's tab and tab keys still work over it", () => {
+  test("a popup belongs to the asking pane's tab and leader keys still work over it", () => {
     const clock = { now: 0 };
     const workspace = new Workspace(new FakeHost(), undefined, undefined, () => clock.now);
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     const popup = workspace.reservePaneId();
     expect(workspace.openPopup(popup, "Question", 1)).toBe(true);
     expect(workspace.popup).toBeUndefined();
@@ -407,11 +404,12 @@ describe("Workspace", () => {
     expect(workspace.tabAttention(workspace.tabs[0]!)).toBe("waiting");
     expect([...workspace.askingPanes()]).toEqual([1]);
     expect(press(workspace, "a")).toEqual([false]);
-    press(workspace, "ctrl+space", "t", "h", "escape");
+    workspace.active = 0;
+    press(workspace, "ctrl+space", "escape");
     clock.now += 2000;
     expect(workspace.popup?.title).toBe("Question");
     expect(press(workspace, "a")).toEqual([false]);
-    expect(press(workspace, "ctrl+space", "t", "s")).toEqual([true, true, true]);
+    expect(press(workspace, "ctrl+space", "a")).toEqual([true, true]);
     expect(workspace.active).toBe(1);
   });
 
@@ -422,13 +420,13 @@ describe("Workspace", () => {
     workspace.openPopup(popup, "Question", 1);
     clock.now += 2000;
     expect(workspace.popup?.title).toBe("Question");
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     expect(press(workspace, "m", "e")).toEqual([true, true]);
     expect(workspace.prompt?.text).toBe("me");
     press(workspace, "escape");
     expect(workspace.prompt).toBeUndefined();
     expect(press(workspace, "a")).toEqual([false]);
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     type(workspace, "merlot");
     press(workspace, "return");
     expect(workspace.tab.name).toBe("merlot");
@@ -453,7 +451,7 @@ describe("Workspace", () => {
       layouts: { ide: { row: [{ command: ["dev", "claude"], focus: true }, { column: [{ command: ["remax"] }, {}] }] } },
     });
     const workspace = new Workspace(host, "/home", config);
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual([]);
     type(workspace, "pen");
     expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual(["penny", "penny-auth"]);
@@ -504,7 +502,7 @@ describe("Workspace", () => {
       workspace.openProject("merlot");
       const id = workspace.tab.id;
       const jobs = workspace.tabJobs().map((job) => job.id);
-      press(workspace, "ctrl+space", "t", "x");
+      press(workspace, "ctrl+space", "u", "x");
       type(workspace, "merlot");
       press(workspace, "return");
       expect(host.closedTabs).toEqual([id]);
@@ -526,7 +524,7 @@ describe("Workspace", () => {
     test("Alt+Enter in the launcher opens a project without its jobs, and Ctrl Space j s starts the missing ones", () => {
       const host = new FakeHost();
       const workspace = new Workspace(host, "/home", config);
-      press(workspace, "ctrl+space", "t", "o");
+      press(workspace, "ctrl+space", "u", "o");
       type(workspace, "merlot");
       press(workspace, "alt+return");
       expect(workspace.tab.name).toBe("merlot");
@@ -588,7 +586,7 @@ describe("Workspace", () => {
 
     test("named tabs lead the launcher and hide a project of the same name", () => {
       const workspace = new Workspace(new FakeHost(), "/home", config);
-      press(workspace, "ctrl+space", "t", "o");
+      press(workspace, "ctrl+space", "u", "o");
       expect(workspace.prompt?.candidates?.map((candidate) => `${candidate.name} ${candidate.dir}`)).toEqual([
         "dashboard /home/me/dashboard",
         "penny /elsewhere",
@@ -601,7 +599,7 @@ describe("Workspace", () => {
       const host = new FakeHost();
       const workspace = new Workspace(host, "/home", config);
       workspace.active = 1;
-      press(workspace, "ctrl+space", "t", "x");
+      press(workspace, "ctrl+space", "u", "x");
       type(workspace, "dashboard");
       press(workspace, "return");
       expect(workspace.tabs.map((tab) => tab.name)).toEqual(["logs"]);
@@ -619,7 +617,7 @@ describe("Workspace", () => {
   test("opening a pane near another places it beside that pane in its tab", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     expect(workspace.openPaneNear(1, "right", ["dashboard", "pane", "comments"], { name: "comments" })).toBe(3);
     expect([workspace.active, workspace.focused]).toEqual([0, 3]);
     expect(workspace.tab.root).toMatchObject({ kind: "split", axis: "row", children: [{ id: 1 }, { id: 3 }] });
@@ -664,7 +662,7 @@ describe("Workspace", () => {
 
   test("the project launcher selects matches with the arrow keys", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     type(workspace, "pen");
     expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual(["penny", "penny-auth"]);
     press(workspace, "down");
@@ -677,7 +675,7 @@ describe("Workspace", () => {
 
   test("the project launcher opens every marked project and focuses the first", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     type(workspace, "pen ");
     press(workspace, "backspace", "backspace", "backspace");
     type(workspace, "mer ");
@@ -690,7 +688,7 @@ describe("Workspace", () => {
 
   test("the project launcher unmarks a project marked twice", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "o");
+    press(workspace, "ctrl+space", "u", "o");
     type(workspace, "pen  ");
     expect(workspace.prompt?.marked).toEqual([]);
     press(workspace, "down", "return");
@@ -700,7 +698,8 @@ describe("Workspace", () => {
   test("the switcher marks projects but not open tabs", () => {
     const workspace = new Workspace(new FakeHost());
     workspace.openProject("merlot");
-    press(workspace, "ctrl+space", "t", "h", "ctrl+space", "t", "o");
+    workspace.active = 0;
+    press(workspace, "ctrl+space", "u", "o");
     type(workspace, "merlot ");
     expect(workspace.prompt?.marked).toEqual([]);
     press(workspace, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace");
@@ -713,7 +712,7 @@ describe("Workspace", () => {
   test("opening a project that already has a tab switches to it", () => {
     const workspace = new Workspace(new FakeHost());
     expect(workspace.openProject("merlot")).toBeUndefined();
-    press(workspace, "ctrl+space", "t", "h");
+    workspace.active = 0;
     expect(workspace.openProject("merl")).toBeUndefined();
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "merlot"]);
     expect(workspace.active).toBe(1);
@@ -877,7 +876,7 @@ describe("Workspace", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host, undefined, undefined, () => clock.now);
     const agent = workspace.focused;
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     const elsewhere = workspace.active;
     workspace.setAgentState(agent, "done", "Built it");
     press(workspace, "alt+p");
@@ -905,7 +904,7 @@ describe("Workspace", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     const first = workspace.focused;
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     const second = workspace.focused;
     workspace.setAgentState(first, "done", "first reply");
     workspace.active = 0;
@@ -943,7 +942,7 @@ describe("Workspace", () => {
   test("Alt+a takes you to a question and shows it straight away", () => {
     const clock = { now: 0 };
     const workspace = new Workspace(new FakeHost(), undefined, undefined, () => clock.now);
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     workspace.openPopup(workspace.reservePaneId(), "Question", 1);
     press(workspace, "alt+a");
     expect([workspace.active, workspace.focused]).toEqual([0, 1]);
@@ -960,19 +959,19 @@ describe("Workspace", () => {
 
   test("Ctrl Space t a goes back to the previous tab", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c", "ctrl+space", "u", "c");
     workspace.active = 0;
     expect(workspace.active).toBe(0);
-    press(workspace, "ctrl+space", "t", "a");
+    press(workspace, "ctrl+space", "u", "a");
     expect(workspace.active).toBe(2);
-    press(workspace, "ctrl+space", "t", "a");
+    press(workspace, "ctrl+space", "u", "a");
     expect(workspace.active).toBe(0);
   });
 
   describe("agent states", () => {
     function twoTabs(): Workspace {
       const workspace = new Workspace(new FakeHost());
-      press(workspace, "ctrl+space", "p", "r", "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "p", "r", "ctrl+space", "u", "c");
       return workspace;
     }
 
@@ -1075,7 +1074,8 @@ describe("Workspace", () => {
 
     test("typing into a waiting agent's pane means it is being answered", () => {
       const workspace = twoTabs();
-      press(workspace, "ctrl+space", "t", "h", "escape");
+      workspace.active = 0;
+      press(workspace, "ctrl+space", "escape");
       workspace.setAgentState(2, "waiting");
       press(workspace, "y");
       expect(workspace.agents.get(2)).toBe("working");
@@ -1106,10 +1106,10 @@ describe("Workspace", () => {
     });
   });
 
-  test("Ctrl Space t w picks a tray widget to open", () => {
+  test("Ctrl Space w picks a tray widget to open", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
-    press(workspace, "ctrl+space", "t", "w");
+    press(workspace, "ctrl+space", "w");
     expect(workspace.mode).toBe("tray");
     press(workspace, "s", "s", "s", "return");
     expect(host.openedWidgets).toEqual([1]);
@@ -1120,7 +1120,7 @@ describe("Workspace", () => {
     const host = new FakeHost();
     host.widgets = 0;
     const workspace = new Workspace(host);
-    press(workspace, "ctrl+space", "t", "w");
+    press(workspace, "ctrl+space", "w");
     expect(workspace.mode).toBe("normal");
     expect(workspace.message).toBe("The tray has no widgets");
   });
@@ -1270,16 +1270,16 @@ describe("Workspace", () => {
 
     test("each tab keeps its own drawer", () => {
       const { host, workspace } = split();
-      press(workspace, "alt+d", "ctrl+space", "t", "c", "alt+d");
+      press(workspace, "alt+d", "ctrl+space", "u", "c", "alt+d");
       expect(workspace.drawerOf()?.id).toBe(5);
-      press(workspace, "ctrl+space", "t", "h");
+      workspace.active = 0;
       expect(workspace.drawerOf()?.id).toBe(3);
       expect(host.created.map(([id]) => id)).toEqual([1, 2, 3, 4, 5]);
     });
 
     test("the drawer survives a layout restart and closes when its shell exits", () => {
       const { host, workspace } = split();
-      press(workspace, "alt+d", "alt+t", "ctrl+space", "t", "shift+r");
+      press(workspace, "alt+d", "alt+t", "ctrl+space", "u", "shift+r");
       type(workspace, workspace.tab.name);
       press(workspace, "return");
       expect(host.destroyed).not.toContain(3);
@@ -1298,7 +1298,7 @@ describe("Workspace", () => {
       expect(host.destroyed).toEqual([3]);
       expect(workspace.tab.drawer).toBeUndefined();
       expect(paneIds(workspace.tab.root)).toEqual([1, 2]);
-      press(workspace, "alt+d", "ctrl+space", "t", "x");
+      press(workspace, "alt+d", "ctrl+space", "u", "x");
       type(workspace, workspace.tab.name);
       press(workspace, "return");
       expect(host.destroyed).toContain(4);
@@ -1378,7 +1378,7 @@ describe("Workspace", () => {
       const clock = { now: 0 };
       const { host, workspace } = ide(clock);
       const id = workspace.runJob(2, ["false"], "build")!;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.jobFinished(id, 2);
       clock.now = 60_000;
       expect(workspace.toasts()).toMatchObject([{ kind: "job", job: { name: "build" }, tab: { name: "merlot" } }]);
@@ -1397,7 +1397,7 @@ describe("Workspace", () => {
       const clock = { now: 0 };
       const { workspace } = ide(clock);
       const id = workspace.runJob(2, ["false"], "build")!;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.jobFinished(id, 2);
       workspace.setAgentState(3, "done", "reply");
       expect(workspace.toasts()).toMatchObject([{ kind: "job", job: { name: "build" } }, { kind: "reply" }]);
@@ -1490,7 +1490,7 @@ describe("Workspace", () => {
       workspace.setAgentState(claude, "working");
       expect(workspace.tabAttention(workspace.tab)).toBe("working");
       expect(workspace.tabCommandState(workspace.tab)).toBeUndefined();
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       expect(workspace.setAgentState(claude, "done")).toBe(true);
       expect(workspace.openPopup(90, "Allow Write?", claude)).toBe(true);
       expect(workspace.popups.at(-1)?.tabId).toBe(workspace.tabs.find((tab) => tab.name === "merlot")!.id);
@@ -1603,7 +1603,7 @@ describe("Workspace", () => {
       press(workspace, "alt+j");
       expect(workspace.popup).toBeUndefined();
       const merlot = workspace.tab;
-      press(workspace, "ctrl+space", "t", "c", "alt+j");
+      press(workspace, "ctrl+space", "u", "c", "alt+j");
       expect(workspace.tab).not.toBe(merlot);
       expect(workspace.popup).toBeUndefined();
       expect(workspace.message).toBe("No job or question to reopen");
@@ -1616,9 +1616,9 @@ describe("Workspace", () => {
       clock.now = 10;
       const newest = workspace.runJob(2, ["make", "test"])!;
       clock.now = 20;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.runJob(workspace.focused, ["elsewhere"]);
-      press(workspace, "ctrl+space", "t", "a", "alt+j");
+      press(workspace, "ctrl+space", "u", "a", "alt+j");
       expect(workspace.popup).toMatchObject({ id: newest, kind: "job" });
     });
 
@@ -1628,7 +1628,7 @@ describe("Workspace", () => {
       const merlot = workspace.tab;
       const agent = merlot.layoutFocus;
       const other = paneIds(merlot.root).find((id) => id !== agent)!;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "first");
       clock.now = 10;
       workspace.setAgentState(other, "done", "second");
@@ -1643,7 +1643,7 @@ describe("Workspace", () => {
     test("Alt a shows an agent's question where you are, then peeks at unread replies", () => {
       const { host, workspace } = ide({ now: 5 });
       const [first, second] = paneIds(workspace.tab.root) as [number, number];
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       const merlot = workspace.tabs.find((tab) => tab.name === "merlot")!;
       workspace.setAgentState(first, "done", "Which one?");
       expect(workspace.openPopup(90, "Allow Write?", second)).toBe(true);
@@ -1681,7 +1681,7 @@ describe("Workspace", () => {
     test("a reply marked for no toast leaves the tab as it was before the turn", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "Shall I start?");
       workspace.setAgentState(agent, "working");
       expect(workspace.setAgentState(agent, "done", "That was my own edit.", "none")).toBe(false);
@@ -1703,7 +1703,7 @@ describe("Workspace", () => {
     test("a wakeup turn keeps the tab as it was and still toasts a reply that needs you", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "Shall I start?");
       expect(workspace.setAgentState(agent, "working", undefined, undefined, true)).toBe(false);
       expect(workspace.agents.get(agent)).toBe("done");
@@ -1725,7 +1725,7 @@ describe("Workspace", () => {
       const clock = { now: 5 };
       const { workspace } = ide(clock);
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "Shall I start?");
       workspace.setAgentState(agent, "working", undefined, undefined, true);
       expect(workspace.nextWakeupShown()).toBe(1000);
@@ -1751,7 +1751,7 @@ describe("Workspace", () => {
     test("a wakeup that needs you, or arrives mid-turn, changes state as usual", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "working", undefined, undefined, true);
       expect(workspace.agents.has(agent)).toBe(false);
       workspace.setAgentState(agent, "waiting");
@@ -1766,7 +1766,7 @@ describe("Workspace", () => {
     test("a quiet reply keeps a badge it can't place in a turn, and drops one you saw mid-turn", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       const elsewhere = workspace.active;
       workspace.setAgentState(agent, "done", "Shall I start?");
       workspace.setAgentState(agent, "done", "Nothing new.", "none");
@@ -1783,7 +1783,7 @@ describe("Workspace", () => {
       const clock = { now: 5 };
       const { workspace } = ide(clock);
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "Shall I start?");
       workspace.setAgentState(agent, "working");
       expect(workspace.setAgentState(agent, "done", "Build passed.", "brief")).toBe(false);
@@ -1802,7 +1802,7 @@ describe("Workspace", () => {
       const clock = { now: 1 };
       const { host, workspace } = ide(clock);
       const [first, second] = paneIds(workspace.tab.root) as [number, number];
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(first, "done", "older question");
       clock.now = 5;
       workspace.setAgentState(second, "done", "newer question");
@@ -1818,7 +1818,7 @@ describe("Workspace", () => {
       const clock = { now: 0 };
       const { host, workspace } = ide(clock);
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       const elsewhere = workspace.active;
       workspace.setAgentState(agent, "done", "first");
       press(workspace, "alt+p");
@@ -1848,7 +1848,7 @@ describe("Workspace", () => {
     test("an unread reply outlasts ten newer read ones", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       workspace.setAgentState(agent, "done", "Shall I start?");
       for (let n = 0; n < 12; n += 1) {
         workspace.setAgentState(agent, "working");
@@ -1860,7 +1860,7 @@ describe("Workspace", () => {
       expect(kept.at(-1)).toBe("event 11");
     });
 
-    test("Ctrl Space t R rebuilds the tab from its layout after you type its name", () => {
+    test("Ctrl Space u R rebuilds the workspace from its layout after you type its name", () => {
       const host = new FakeHost();
       const config = configSchema.parse({
         projects: { layout: "up" },
@@ -1875,9 +1875,9 @@ describe("Workspace", () => {
       press(workspace, "ctrl+space", "p", "r");
       workspace.openPopup(90, "Allow Write?", tab.layoutFocus);
       press(workspace, "alt+j");
-      press(workspace, "ctrl+space", "t", "shift+r", "x", "return");
-      expect(workspace.message).toBe("Left the tab running");
-      press(workspace, "ctrl+space", "t", "shift+r", ..."merlot".split(""), "return");
+      press(workspace, "ctrl+space", "u", "shift+r", "x", "return");
+      expect(workspace.message).toBe("Left the workspace running");
+      press(workspace, "ctrl+space", "u", "shift+r", ..."merlot".split(""), "return");
       expect(workspace.tab).toBe(tab);
       expect(host.destroyed).toEqual(expect.arrayContaining([...before, layoutJob, adHoc]));
       expect(paneIds(tab.root)).toHaveLength(2);
@@ -1892,16 +1892,16 @@ describe("Workspace", () => {
       const config = configSchema.parse({ projects: { layout: "up" }, layouts: { up: { row: [{}], jobs: [{ command: ["scripts/up"] }] } } });
       const workspace = new Workspace(new FakeHost(), "/home", config, () => 0);
       workspace.openProject("merlot", false);
-      press(workspace, "ctrl+space", "t", "shift+r", ..."merlot".split(""), "return");
+      press(workspace, "ctrl+space", "u", "shift+r", ..."merlot".split(""), "return");
       expect(workspace.tabJobs(workspace.tab)).toEqual([]);
     });
 
     test("closing the last tab with several jobs closes them all", () => {
       const { host, workspace } = ide({ now: 0 });
       const first = workspace.tab.name;
-      press(workspace, "ctrl+space", "t", "c");
+      press(workspace, "ctrl+space", "u", "c");
       const jobs = [workspace.runJob(workspace.focused, ["one"])!, workspace.runJob(workspace.focused, ["two"])!];
-      press(workspace, "ctrl+space", "t", "x", ...workspace.tab.name.split(""), "return");
+      press(workspace, "ctrl+space", "u", "x", ...workspace.tab.name.split(""), "return");
       expect(host.destroyed).toEqual(expect.arrayContaining(jobs));
       expect(workspace.jobs).toEqual([]);
       expect(workspace.tab.name).toBe(first);
@@ -1935,7 +1935,7 @@ describe("Workspace", () => {
     expect(workspace.findJob(near, `#${old}`)?.id).toBe(old);
     expect(workspace.findJob(near, String(old))).toBeUndefined();
     expect(workspace.findJob(near, "missing")).toBeUndefined();
-    press(workspace, "ctrl+space", "t", "c");
+    press(workspace, "ctrl+space", "u", "c");
     const elsewhere = workspace.focused;
     expect(workspace.findJob(elsewhere, "stack")).toBeUndefined();
     expect(workspace.findJob(elsewhere, `#${stack}`)?.id).toBe(stack);
@@ -2120,7 +2120,7 @@ describe("tab switching", () => {
     clock.now += 10;
     workspace.active = 1;
     clock.now += 10;
-    press(workspace, "ctrl+space", "t", "x");
+    press(workspace, "ctrl+space", "u", "x");
     type(workspace, "merlot");
     press(workspace, "return");
     clock.now += 10;
@@ -2161,24 +2161,26 @@ describe("command palette", () => {
     expect(workspace.mode).toBe("normal");
     const names = workspace.palette!.entries.map((entry) => `${entry.name} · ${entry.keys}`);
     expect(names).toContain("message Claude · Alt c");
-    expect(names).toContain("new tab · ^␣ t c");
-    expect(names).toContain("tab mode · ^␣ t");
-    type(workspace, "new tab");
-    expect(workspace.palette!.matches[0]!.name).toBe("new tab");
+    expect(names).toContain("new workspace · ^␣ u c");
+    expect(names).toContain("workspace mode · ^␣ u");
+    type(workspace, "new workspace");
+    expect(workspace.palette!.matches[0]!.name).toBe("new workspace");
     press(workspace, "return");
     expect([workspace.palette, workspace.tabs.length, workspace.mode]).toEqual([undefined, 2, "normal"]);
   });
 
   test("? in a mode shows that mode's commands with their keys in the mode, and returns to it", () => {
     const workspace = new Workspace(new FakeHost());
-    press(workspace, "ctrl+space", "t", "c", "ctrl+space", "t", "?");
-    expect(workspace.palette?.scope).toBe("tab");
+    press(workspace, "ctrl+space", "u", "c", "ctrl+space", "u", "?");
+    expect(workspace.palette?.scope).toBe("workspace");
     expect(workspace.palette!.entries.map((entry) => entry.keys)).toContain("x");
-    type(workspace, "previous tab");
+    type(workspace, "delete workspace");
     press(workspace, "return");
-    expect([workspace.active, workspace.mode]).toEqual([0, "tab"]);
+    expect([workspace.prompt?.kind, workspace.mode]).toEqual(["delete-workspace", "workspace"]);
+    press(workspace, "n");
+    expect([workspace.prompt, workspace.tabs.length]).toEqual([undefined, 2]);
     press(workspace, "?", "escape");
-    expect([workspace.palette, workspace.mode]).toEqual([undefined, "tab"]);
+    expect([workspace.palette, workspace.mode]).toEqual([undefined, "workspace"]);
   });
 
   test("the focused app's commands join the palette and send their keys to its pane", () => {
@@ -2220,7 +2222,7 @@ describe("review fixes", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     workspace.openProject("merlot");
-    press(workspace, "ctrl+space", "t", "r");
+    press(workspace, "ctrl+space", "u", "r");
     press(workspace, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace");
     type(workspace, "api");
     press(workspace, "return");
@@ -2382,7 +2384,7 @@ describe("workspaces", () => {
     const claude = host.jobs.find(([, command]) => command[1] === "claude")![0];
     host.sessions.set(claude, "s1");
     const id = workspace.tab.workspaceId;
-    press(workspace, "ctrl+space", "t", "x");
+    press(workspace, "ctrl+space", "u", "x");
     type(workspace, "merlot");
     press(workspace, "return");
     expect(workspace.isOpen(id)).toBe(false);
