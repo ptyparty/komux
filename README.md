@@ -103,7 +103,7 @@ The mode row shows the current workspace's title, as a plugin described it or el
 
 Alt u (or Ctrl Space Space, or Space in workspace mode) opens the workspace picker. It lists the workspaces that are running, most recently used first, then the ones that aren't, including the ones open when komux last quit. Each row shows the workspace's title, its Claude state and running jobs, and below it what's known about it: a description a plugin gave it, the latest Claude conversation in its directory, and the directory itself. `1`–`9` on an empty filter pick that row, and Enter goes there, reopening a workspace that isn't running.
 
-Typing filters the workspaces by title, description and directory, and offers a new workspace for each matching project under `projects.roots` that doesn't have one yet. A path offers a new workspace there. Space marks several to open at once, and Alt+Enter opens them without their layout's jobs. Ctrl n opens another workspace like the chosen one, Ctrl r renames it, and Ctrl d deletes it after a `y`, closing it first if it's running.
+Typing filters the workspaces by title, description and directory, and offers a new workspace for each matching project under `projects.roots` that doesn't have one yet. A path offers a new workspace there. Space marks several to open at once, and Alt+Enter opens them without their layout's jobs. Ctrl a opens another workspace like the chosen one, Ctrl r renames it, and Ctrl d deletes it after a `y`, closing it first if it's running.
 
 When komux starts with no `startup` tabs and you have workspaces from before, it opens the picker as "Pick up a workspace". Picking one goes there instead of the fresh tab, which is then forgotten; Esc keeps the fresh tab.
 

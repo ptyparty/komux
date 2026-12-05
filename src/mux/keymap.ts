@@ -273,7 +273,7 @@ export const leaderGroups: KeyGroup[] = [
     hints: [
       { keys: "␣", description: "workspaces…" },
       { keys: "a", description: "last one" },
-      { keys: "t", description: "tabs…" },
+      { keys: "u", description: "workspace…" },
     ],
   },
   {

@@ -78,7 +78,7 @@ export class Launcher {
           ["⏎", marked.length > 0 ? `open ${marked.length}` : "go"],
           ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),
           ["␣", "mark"],
-          ["^n", "new"],
+          ["^a", "another"],
           ["^r", "rename"],
           ["^d", "delete"],
           ["Alt⏎", "no jobs"],

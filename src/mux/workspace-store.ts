@@ -61,7 +61,13 @@ export function loadWorkspaces(path = workspacesPath()): WorkspaceRecord[] | und
   try {
     return parseWorkspaces(readFileSync(path, "utf8"));
   } catch {
-    return existsSync(path) ? [] : undefined;
+    if (!existsSync(path)) return undefined;
+    try {
+      renameSync(path, `${path}.unreadable-${Date.now()}`);
+    } catch {
+      return [];
+    }
+    return [];
   }
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkspaceStore, loadWorkspaces, saveWorkspaces, type WorkspaceRecord } from "./workspace-store.ts";
@@ -33,6 +33,14 @@ describe("workspace records", () => {
     ];
     saveWorkspaces(records, path);
     expect(loadWorkspaces(path)).toEqual(records);
+  });
+
+  test("an unreadable file is moved aside rather than written over", () => {
+    const dir = scratch();
+    const path = join(dir, "workspaces.json");
+    writeFileSync(path, "[{\"id\": tru");
+    expect(loadWorkspaces(path)).toEqual([]);
+    expect(readdirSync(dir).some((name) => name.startsWith("workspaces.json.unreadable-"))).toBe(true);
   });
 
   test("skip entries that don't look right, and tell a missing file from an empty one", () => {

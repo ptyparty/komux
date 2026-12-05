@@ -1177,10 +1177,14 @@ export class Workspace {
     return error;
   }
 
-  private openProjects(projects: Opened[], withJobs: boolean): void {
+  private openMarked(entries: SwitchEntry[], withJobs: boolean): void {
+    const records = this.host.workspaces();
     let first: number | undefined;
-    for (const { project, args } of projects) {
-      this.showProject(project, withJobs, args);
+    for (const entry of entries) {
+      const record = entry.workspaceId === undefined ? undefined : records.find((candidate) => candidate.id === entry.workspaceId);
+      if (record) this.reopen(record, withJobs);
+      else if (entry.opened) this.showProject(entry.opened.project, withJobs, entry.opened.args);
+      else continue;
       first ??= this.active;
     }
     if (first !== undefined) this.active = first;
@@ -1487,7 +1491,7 @@ export class Workspace {
   }
 
   private switchAction(key: InputKey, prompt: Prompt): boolean {
-    if (!key.ctrl || !["n", "d", "r"].includes(key.name)) return false;
+    if (!key.ctrl || !["a", "d", "r"].includes(key.name)) return false;
     const entry = prompt.matches?.[prompt.selected];
     const record = this.switchRecord(entry);
     if (!record) {
@@ -1495,7 +1499,7 @@ export class Workspace {
       return true;
     }
     const title = record.described?.title ?? record.title;
-    if (key.name === "n") {
+    if (key.name === "a") {
       this.prompt = undefined;
       this.message = this.newWorkspaceLike(record, !key.meta);
     } else if (key.name === "d") {
@@ -1699,6 +1703,11 @@ export class Workspace {
     }
     this.destroyTabPanes(tab);
     tab.layoutRuns = new Map();
+    const configured = tab.opened ? projectTab(this.config, tab.opened.project, tab.opened.args ?? {}) : undefined;
+    if (configured && !("error" in configured)) {
+      Object.assign(tab, { layout: configured.layout?.layout ?? {}, layoutJobs: configured.layout?.jobs ?? [], drawerSpec: configured.layout?.drawer });
+      if (configured.layout?.labels) tab.labels = configured.layout.labels;
+    }
     this.createLayoutPanes(tab);
     if (withJobs) tab.layoutJobs.forEach((_, index) => this.runLayoutJob(tab, index));
   }
@@ -1838,7 +1847,7 @@ export class Workspace {
         this.message = "Left the workspace running";
         return;
       case "switch": {
-        if (prompt.marked && prompt.marked.length > 0) return this.openProjects(prompt.marked.flatMap((entry) => (entry.opened ? [entry.opened] : [])), withJobs);
+        if (prompt.marked && prompt.marked.length > 0) return this.openMarked(prompt.marked, withJobs);
         const entry = looksLikePath(text) ? undefined : prompt.matches?.[prompt.selected];
         if (entry?.kind === "tab") {
           const index = this.tabs.findIndex((tab) => tab.id === entry.tabId);

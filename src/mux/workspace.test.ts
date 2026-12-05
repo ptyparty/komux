@@ -2459,7 +2459,7 @@ describe("workspaces", () => {
     expect(workspace.quit).toBe(false);
   });
 
-  test("Ctrl r renames the chosen workspace, and Ctrl n opens another like it", () => {
+  test("Ctrl r renames the chosen workspace, and Ctrl a opens another like it", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host, "/home", ide);
     workspace.openProject("merlot");
@@ -2470,7 +2470,7 @@ describe("workspaces", () => {
     press(workspace, "return");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "api"]);
     expect(workspace.prompt?.kind).toBe("switch");
-    press(workspace, "ctrl+n");
+    press(workspace, "ctrl+a");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "api", "api"]);
     expect(new Set(workspace.tabs.map((tab) => tab.workspaceId)).size).toBe(3);
     expect(workspace.tab.opened?.project.name).toBe("merlot");
@@ -2508,5 +2508,28 @@ describe("workspaces", () => {
     expect(declined.tabs.map((tab) => tab.name)).toEqual(["Tab #1"]);
     expect(kept.records.map((record) => record.id)).toContain(declined.tab.workspaceId);
     expect(new Workspace(new FakeHost(), "/home").prompt).toBeUndefined();
+  });
+
+  test("marked workspaces open by their own ids, even when they share a project", () => {
+    const host = new FakeHost();
+    host.records = [
+      { id: "a", title: "merlot a", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 2, usedAt: 2 },
+      { id: "b", title: "merlot b", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 1, usedAt: 1 },
+    ];
+    const workspace = new Workspace(host, "/home", ide);
+    press(workspace, "escape", "alt+u", " ", "down", " ", "return");
+    expect(workspace.tabs.map((tab) => tab.workspaceId).filter((id) => id === "a" || id === "b").sort()).toEqual(["a", "b"]);
+  });
+
+  test("restarting a reopened workspace rebuilds it from the configured layout, not the saved one", () => {
+    const host = new FakeHost();
+    host.records = [{ id: "m", title: "merlot", project: { name: "merlot", dir: "/work/acme/merlot" }, saved: { layout: { command: ["old"] }, jobs: [], start: [] }, createdAt: 1, usedAt: 1 }];
+    const workspace = new Workspace(host, "/home", ide);
+    press(workspace, "return");
+    expect(host.commands.get(workspace.focused)).toEqual(["old"]);
+    press(workspace, "ctrl+space", "u", "shift+r");
+    type(workspace, "merlot");
+    press(workspace, "return");
+    expect(host.commands.get(workspace.focused)).toEqual(["remax"]);
   });
 });
