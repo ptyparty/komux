@@ -1509,6 +1509,31 @@ export class Workspace {
     return undefined;
   }
 
+  describeWorkspace(id: string, change: { title?: string | null; detail?: string | null }): boolean {
+    const merge = (described: Description | undefined): Description | undefined => {
+      const next: Description = { ...described };
+      if (change.title === null) delete next.title;
+      else if (change.title !== undefined) next.title = change.title;
+      if (change.detail === null) delete next.detail;
+      else if (change.detail !== undefined) next.detail = change.detail;
+      return Object.keys(next).length > 0 ? next : undefined;
+    };
+    const tab = this.tabs.find((candidate) => candidate.workspaceId === id);
+    if (tab) {
+      const described = merge(tab.described);
+      if (described) tab.described = described;
+      else delete tab.described;
+      this.remember(tab);
+      return true;
+    }
+    const record = this.host.workspaces().find((candidate) => candidate.id === id);
+    if (!record) return false;
+    const { described: _old, ...rest } = record;
+    const described = merge(record.described);
+    this.host.saveWorkspace({ ...rest, ...(described ? { described } : {}) });
+    return true;
+  }
+
   renameWorkspace(id: string, title: string): void {
     const tab = this.tabs.find((candidate) => candidate.workspaceId === id);
     if (tab) {

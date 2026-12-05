@@ -58,6 +58,16 @@ export const controlRequest = z.discriminatedUnion("method", [
   z.object({ method: z.literal("agent.command"), params: z.object({ paneId: z.number().int(), command: z.string(), background: z.boolean() }) }),
   z.object({ method: z.literal("pane.focus"), params: z.object({ paneId: z.number().int(), closing: z.number().int().optional(), onlyJob: z.boolean().optional() }) }),
   z.object({ method: z.literal("tab.focus"), params: z.object({ tabId: z.number().int() }) }),
+  z.object({ method: z.literal("workspace.list"), params: z.object({}).default({}) }),
+  z.object({ method: z.literal("workspace.open"), params: z.object({ id: z.string().min(1) }) }),
+  z.object({
+    method: z.literal("workspace.describe"),
+    params: z.object({
+      id: z.string().min(1),
+      title: z.string().min(1).max(120).nullable().optional().describe("The title shown for the workspace, or null to go back to its name"),
+      detail: z.string().min(1).max(200).nullable().optional().describe("A line about the workspace for the picker, or null to clear it"),
+    }),
+  }),
   z.object({ method: z.literal("pane.zoom"), params: z.object({ paneId: z.number().int(), zoomed: z.boolean() }) }),
   z.object({ method: z.literal("claude.register"), params: z.object({ paneId: z.number().int(), socket: z.string().min(1).nullable(), dormant: z.boolean().optional() }) }),
   z.object({

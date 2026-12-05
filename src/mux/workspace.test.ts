@@ -2473,4 +2473,18 @@ describe("workspaces", () => {
     expect(new Set(workspace.tabs.map((tab) => tab.workspaceId)).size).toBe(3);
     expect(workspace.tab.opened?.project.name).toBe("merlot");
   });
+
+  test("a plugin describes a workspace, open or not, and can clear what it said", () => {
+    const host = new FakeHost();
+    host.records = [{ id: "closed", title: "sc-1", project: { name: "sc-1", dir: "/w/sc-1" }, createdAt: 1, usedAt: 1 }];
+    const workspace = new Workspace(host, "/home");
+    expect(workspace.describeWorkspace("closed", { title: "sc-1 Rates", detail: "in review" })).toBe(true);
+    expect(host.records.find((record) => record.id === "closed")?.described).toEqual({ title: "sc-1 Rates", detail: "in review" });
+    const open = workspace.tab.workspaceId;
+    workspace.describeWorkspace(open, { title: "home" });
+    expect([workspace.tab.described, host.records.find((record) => record.id === open)?.described]).toEqual([{ title: "home" }, { title: "home" }]);
+    workspace.describeWorkspace(open, { title: null });
+    expect(workspace.tab.described).toBeUndefined();
+    expect(workspace.describeWorkspace("missing", { title: "x" })).toBe(false);
+  });
 });

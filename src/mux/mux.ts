@@ -415,6 +415,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
         ...(tab.labels ? { labels: tab.labels } : {}),
         ...(tab.opened?.project.layout ? { layout: tab.opened.project.layout } : {}),
         ...(tab.opened?.args ? { args: tab.opened.args } : {}),
+        workspace: tab.workspaceId,
+        ...(tab.described?.title ? { title: tab.described.title } : {}),
       })),
       focus: workspace.tabs.length > 0 ? { tabId: workspace.tab.id, paneId: workspace.focused } : undefined,
       agents: [...new Set([...workspace.agents.keys(), ...paneSessions.keys(), ...nativeClaudes.keys(), ...workspace.background.keys(), ...workspace.turns.keys()])].flatMap((paneId) => {
@@ -580,6 +582,35 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           refresh();
           return { ok: true, result: { tabId, tabDir: tabDirs.tabDir(tabId) } };
         }
+        case "workspace.list":
+          return {
+            ok: true,
+            result: host.workspaces().map((record) => {
+              const tab = workspace.tabs.find((candidate) => candidate.workspaceId === record.id);
+              return {
+                id: record.id,
+                title: record.title,
+                dir: record.project.dir,
+                usedAt: record.usedAt,
+                ...(record.saved?.labels ? { labels: record.saved.labels } : {}),
+                ...(record.described ? { described: record.described } : {}),
+                ...(tab ? { tabId: tab.id } : {}),
+              };
+            }),
+          };
+        case "workspace.open": {
+          const record = host.workspaces().find((candidate) => candidate.id === request.params.id);
+          if (!record) return { ok: false, error: `no workspace ${request.params.id}` };
+          const error = workspace.reopen(record);
+          refresh();
+          return error ? { ok: false, error } : { ok: true, result: { tabId: workspace.tab.id, tabDir: tabDirs.tabDir(workspace.tab.id), workspace: record.id } };
+        }
+        case "workspace.describe": {
+          const { id, title, detail } = request.params;
+          if (!workspace.describeWorkspace(id, { title, detail })) return { ok: false, error: `no workspace ${id}` };
+          refresh();
+          return { ok: true };
+        }
         case "tab.focus": {
           if (!workspace.focusTab(request.params.tabId)) return { ok: false, error: `no tab ${request.params.tabId}` };
           refresh();
@@ -610,7 +641,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           const target = "target" in request.params ? request.params.target : { repo: request.params.repo };
           const error = workspace.openProject(target, true, { layout, args });
           refresh();
-          return error ? { ok: false, error } : { ok: true, result: { tabId: workspace.tab.id, tabDir: tabDirs.tabDir(workspace.tab.id) } };
+          return error ? { ok: false, error } : { ok: true, result: { tabId: workspace.tab.id, tabDir: tabDirs.tabDir(workspace.tab.id), workspace: workspace.tab.workspaceId } };
         }
         case "claude.start": {
           const { target, resume, prompt, layout, args } = request.params;

@@ -335,6 +335,15 @@ A program can put a short badge on a tab's chip through the control socket, and 
 
 `color` is one of `text`, `muted`, `accent`, `ok`, `warning`, `error`, or a `#rrggbb` colour. Tab ids are in the event stream. A tab's badges go when the tab closes.
 
+## Describing workspaces
+
+Each tab in the event stream carries its workspace's id as `workspace`. A program can give a workspace a title and a line of detail through the control socket, and komux shows them in the mode row and the picker instead of the tab's name. Sending `null` clears either one. `workspace.list` lists every workspace, running or not, and `workspace.open` goes to one, reopening it if it isn't running.
+
+```json
+{"method":"workspace.describe","params":{"id":"5f0c…","title":"sc-52983 Rate agents on rates","detail":"in review"}}
+{"method":"workspace.open","params":{"id":"5f0c…"}}
+```
+
 ## Images
 
 When the terminal komux is attached to supports kitty graphics, programs in panes can show images using kitty's Unicode placeholders, the same way they would inside tmux. In fish panes, `kitten icat shot.png` adds `--unicode-placeholder` for you; elsewhere, pass it yourself. The image scrolls and moves with the pane's text, and it shows in tabs and popups.

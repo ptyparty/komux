@@ -4,7 +4,7 @@ import { sameBackground, type Background } from "./background.ts";
 import type { PaneId } from "./layout.ts";
 import type { AgentState, AgentTurn, JobState, PromptSource, TurnToast } from "./workspace.ts";
 
-export type TabFacts = { id: number; number: number; name: string; dir: string; labels?: Record<string, string>; layout?: string; args?: Record<string, string> };
+export type TabFacts = { id: number; number: number; name: string; dir: string; labels?: Record<string, string>; layout?: string; args?: Record<string, string>; workspace?: string; title?: string };
 export type AgentFacts = { paneId: PaneId; tabId: number; state: AgentState | "idle"; asking?: boolean; name?: string; sessionId?: string; background?: Background; prompt?: AgentTurn["prompt"]; turnEnd?: AgentTurn["end"] };
 export type JobFacts = { id: PaneId; tabId: number; name: string; state: JobState; code?: number | null; agent: boolean; startedBy?: PaneId };
 export type ToastFacts = { kind: "reply" | "job"; id: PaneId; tabId: number };
@@ -37,7 +37,7 @@ export function worldChanges(before: World, after: World): StreamEvent[] {
   for (const tab of after.tabs) {
     const old = oldTabs.get(tab.id);
     if (!old) events.push({ type: "tab.opened", tab });
-    else if (old.name !== tab.name || old.dir !== tab.dir || old.number !== tab.number || JSON.stringify([old.labels, old.layout, old.args]) !== JSON.stringify([tab.labels, tab.layout, tab.args])) events.push({ type: "tab.changed", tab });
+    else if (old.name !== tab.name || old.dir !== tab.dir || old.number !== tab.number || JSON.stringify([old.labels, old.layout, old.args, old.workspace, old.title]) !== JSON.stringify([tab.labels, tab.layout, tab.args, tab.workspace, tab.title])) events.push({ type: "tab.changed", tab });
   }
 
   const oldAgents = new Map(before.agents.map((agent) => [agent.paneId, agent]));
