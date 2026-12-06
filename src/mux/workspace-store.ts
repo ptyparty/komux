@@ -6,7 +6,7 @@ import { drawerSpec, jobSpec, layoutSpec, type DrawerSpec, type JobSpec, type La
 import type { Project } from "./projects.ts";
 import { loadRecentTabs, recentTabsPath } from "./recent.ts";
 
-export type SavedTab = { layout: LayoutSpec; jobs: JobSpec[]; start: number[]; drawer?: DrawerSpec; labels?: Record<string, string> };
+export type SavedTab = { layout: LayoutSpec; jobs: JobSpec[]; start: number[]; initial?: number[]; drawer?: DrawerSpec; labels?: Record<string, string> };
 export type Description = { title?: string; detail?: string };
 export type WorkspaceRecord = {
   id: string;
@@ -31,6 +31,7 @@ const record = z.object({
       layout: layoutSpec,
       jobs: z.array(jobSpec),
       start: z.array(z.number().int()),
+      initial: z.array(z.number().int()).optional(),
       drawer: drawerSpec.optional(),
       labels: z.record(z.string(), z.string()).optional(),
     })

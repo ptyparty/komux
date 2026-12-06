@@ -595,7 +595,7 @@ describe("Workspace", () => {
       ]);
     });
 
-    test("a closed named tab reopens with its layout, leaving its jobs to be started", () => {
+    test("a closed named tab reopens with its layout, and offers to start its jobs", () => {
       const host = new FakeHost();
       const workspace = new Workspace(host, "/home", config);
       workspace.active = 1;
@@ -606,7 +606,8 @@ describe("Workspace", () => {
       expect(workspace.openProject("dashboard")).toBeUndefined();
       expect(workspace.tabs.map((tab) => tab.name)).toEqual(["logs", "dashboard"]);
       expect(host.layoutJobs().map(([command, , cwd]) => [command, cwd])).toEqual([[["dashboard", "serve"], "/home/me/dashboard"]]);
-      press(workspace, "ctrl+space", "j", "s");
+      expect(workspace.prompt).toMatchObject({ kind: "start-jobs", title: "Start dashboard's jobs?" });
+      press(workspace, "return");
       expect(host.layoutJobs().map(([command, , cwd]) => [command, cwd])).toEqual([
         [["dashboard", "serve"], "/home/me/dashboard"],
         [["dashboard", "serve"], "/home/me/dashboard"],
@@ -2579,6 +2580,76 @@ describe("startup workspaces", () => {
     const workspace = new Workspace(host, "/home", config);
     expect(workspace.tab.workspaceId).toBe("q");
     expect(host.jobs.map(([, command]) => command)).toEqual([["q-space", "serve"]]);
+  });
+});
+
+describe("reopening a workspace's jobs", () => {
+  const records = () => [
+    {
+      id: "w",
+      title: "merlot",
+      project: { name: "merlot", dir: "/work/acme/merlot" },
+      saved: {
+        layout: { command: ["remax"] },
+        jobs: [
+          { name: "claude", command: ["komux", "claude", "--resume", "s1"], dock: true },
+          { name: "server", command: ["serve"], dock: false },
+          { name: "stack", command: ["sh", "-c", "scripts/up"], dock: false, cwd: "/work/acme/merlot/api" },
+        ],
+        start: [0],
+        initial: [0, 1],
+      },
+      createdAt: 1,
+      usedAt: 1,
+    },
+  ];
+  const reopened = () => {
+    const host = new FakeHost();
+    host.records = records();
+    const workspace = new Workspace(host, "/home");
+    press(workspace, "return");
+    host.jobs = [];
+    return { host, workspace };
+  };
+
+  test("offers the initial jobs, all of them, or a pick, and Esc starts none", () => {
+    const { host, workspace } = reopened();
+    expect(workspace.prompt?.matches?.map((entry) => entry.name)).toEqual(["Its initial jobs (1)", "All its jobs (2)", "server", "stack"]);
+    press(workspace, "escape");
+    expect(host.jobs).toEqual([]);
+  });
+
+  test("the initial jobs start only the layout's own", () => {
+    const { host, workspace } = reopened();
+    press(workspace, "return");
+    expect(host.jobs.map(([, command]) => command)).toEqual([["serve"]]);
+  });
+
+  test("all jobs start the ad hoc ones too, in their own directories", () => {
+    const { host, workspace } = reopened();
+    press(workspace, "down", "return");
+    expect(host.jobs.map(([id, command]) => [command, host.jobCwds.get(id)])).toEqual([
+      [["serve"], "/work/acme/merlot"],
+      [["sh", "-c", "scripts/up"], "/work/acme/merlot/api"],
+    ]);
+  });
+
+  test("marked jobs start just those", () => {
+    const { host, workspace } = reopened();
+    press(workspace, "down", "down", "down", " ", "return");
+    expect(host.jobs.map(([, command]) => command)).toEqual([["sh", "-c", "scripts/up"]]);
+  });
+
+  test("a running ad hoc job is saved with its directory, and a finished one isn't", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    const stack = workspace.runJob(workspace.focused, ["sh", "-c", "scripts/up"], "stack")!;
+    const test = workspace.runJob(workspace.focused, ["sh", "-c", "bun test"], "test")!;
+    workspace.jobFinished(test, 0);
+    workspace.snapshot();
+    const saved = host.records.find((record) => record.id === workspace.tab.workspaceId)!.saved!;
+    expect(saved.jobs).toEqual([{ name: "stack", command: ["sh", "-c", "scripts/up"], dock: false, cwd: `/work/${stack}` }]);
+    expect(saved.initial).toEqual([]);
   });
 });
 

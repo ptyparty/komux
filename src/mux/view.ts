@@ -162,6 +162,7 @@ export class MuxView {
   }
 
   private entryLook(entry: SwitchEntry): EntryLook {
+    if (entry.jobs !== undefined || entry.job !== undefined) return { detail: entry.dir };
     if (entry.question) return { badge: "?", color: theme.warning, detail: entry.described?.detail, aside: age(Date.now() - entry.question.at) };
     const home = homedir();
     const dir = entry.dir.startsWith(`${home}/`) ? `~${entry.dir.slice(home.length)}` : entry.dir;

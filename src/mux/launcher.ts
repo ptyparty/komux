@@ -53,7 +53,8 @@ export class Launcher {
       return;
     }
     const width = Math.max(Math.floor(this.renderer.width * 0.6) - 3, 20);
-    const switching = prompt.kind === "switch" || prompt.kind === "questions";
+    const switching = prompt.kind === "switch" || prompt.kind === "questions" || prompt.kind === "start-jobs";
+    const starting = prompt.kind === "start-jobs";
     const asking = prompt.kind === "questions";
     this.title.content = styled([
       bold(fg(theme.text)(prompt.title)),
@@ -75,7 +76,13 @@ export class Launcher {
     if (matches) this.matches.content = styled(lines);
     this.marked.visible = marked.length > 0;
     if (marked.length > 0) this.marked.content = styled(this.markedLines(marked, width));
-    const keys: [string, string][] = asking
+    const keys: [string, string][] = starting
+      ? [
+          ["⏎", marked.length > 0 ? `start ${marked.length}` : "start"],
+          ["␣", "mark jobs"],
+          ["Esc", "start none"],
+        ]
+      : asking
       ? [
           ["⏎", "go"],
           ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),

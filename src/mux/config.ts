@@ -12,7 +12,7 @@ export type PaneSpec = { command?: string[]; name?: string; focus?: boolean; cwd
 export type SplitSpec = { row: LayoutSpec[] } | { column: LayoutSpec[] };
 export type TabsSpec = { tabs: PaneSpec[] };
 export type LayoutSpec = PaneSpec | SplitSpec | TabsSpec;
-export type JobSpec = { command: string[]; name?: string; dock: boolean };
+export type JobSpec = { command: string[]; name?: string; dock: boolean; cwd?: string };
 export type DrawerSpec = { command?: string[]; name?: string; height?: number };
 export type LayoutEntry = { jobs: JobSpec[]; drawer?: DrawerSpec; args?: string[]; name?: string; labels?: Record<string, string>; layout: LayoutSpec };
 
@@ -39,6 +39,7 @@ export const jobSpec = z
     command: z.array(z.string()).min(1).describe("Program and arguments"),
     name: z.string().optional(),
     dock: z.boolean().default(false).describe("Show the job's name and last line of output at the bottom of the tab"),
+    cwd: z.string().optional().describe("Directory to run in; defaults to the tab's"),
   })
   .strict();
 

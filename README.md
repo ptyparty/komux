@@ -112,7 +112,7 @@ When komux starts with no `startup` tabs and you have workspaces from before, it
 
 Workspace mode, Ctrl Space w, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
 
-Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other layout jobs wait for Ctrl Space j s, so reopening a tab doesn't start its servers. The workspaces komux opens at startup start all their jobs.
+Every tab is kept as a workspace in `$XDG_STATE_HOME/komux/workspaces.json`, and stays there after it's closed. A closed tab reopens as you left it: its panes, each in its directory, and its labels. A Claude it ran picks up the conversation it last had. Its other jobs don't start on their own: komux asks whether to start its initial jobs (the layout's), all its jobs (including ones started by hand or by an agent that were still running when it was last saved, each in its own directory), or the ones you mark with Space. Esc starts none, and Ctrl Space j s starts the layout's jobs later. The workspaces komux opens at startup start all their jobs.
 
 ## How asks work
 

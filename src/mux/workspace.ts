@@ -31,8 +31,9 @@ export type Tab = {
   workspaceId: string;
   createdAt: number;
   described?: Description;
+  initialJobs?: number[];
 };
-export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description; question?: Question };
+export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description; question?: Question; job?: number; jobs?: "initial" | "all" };
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string; openedAt?: number };
@@ -69,7 +70,7 @@ const drawerHeights = { initial: 40, step: 10, min: 20, max: 80 };
 const leaderDelayMs = 300;
 
 export type Prompt = {
-  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job" | "rename-workspace" | "delete-workspace" | "questions";
+  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job" | "rename-workspace" | "delete-workspace" | "questions" | "start-jobs";
   title: string;
   detail?: string;
   text: string;
@@ -363,21 +364,30 @@ export class Workspace {
     };
     const jobs: JobSpec[] = [];
     const start: number[] = [];
+    const initial: number[] = [];
     const layoutIds = new Set<PaneId>();
     tab.layoutJobs.forEach((job, index) => {
       const id = tab.layoutRuns.get(index);
       if (id !== undefined) layoutIds.add(id);
       const session = id === undefined ? undefined : this.host.paneSession(id);
-      if (session && runsClaude(job.command)) start.push(index);
-      jobs.push(session && runsClaude(job.command) ? { ...job, command: resumeClaude(job.command, session) } : job);
+      const claude = session !== undefined && runsClaude(job.command);
+      const isInitial = tab.initialJobs === undefined || tab.initialJobs.includes(index);
+      if (!isInitial && !claude && (id === undefined || this.jobStatus(id)?.state !== "running")) return;
+      if (isInitial) initial.push(jobs.length);
+      if (claude) start.push(jobs.length);
+      jobs.push(claude ? { ...job, command: resumeClaude(job.command, session) } : job);
     });
     for (const job of this.tabJobs(tab)) {
+      if (layoutIds.has(job.id) || !job.command) continue;
       const session = this.host.paneSession(job.id);
-      if (layoutIds.has(job.id) || !job.command || !session || !runsClaude(job.command)) continue;
-      start.push(jobs.length);
-      jobs.push({ name: job.name, command: resumeClaude(job.command, session), dock: job.dock });
+      const cwd = this.host.cwd(job.id);
+      const where = cwd && cwd !== tab.cwd ? { cwd } : {};
+      if (session && runsClaude(job.command)) {
+        start.push(jobs.length);
+        jobs.push({ name: job.name, command: resumeClaude(job.command, session), dock: job.dock, ...where });
+      } else if (job.state === "running") jobs.push({ name: job.name, command: job.command, dock: job.dock, ...where });
     }
-    return { layout: spec(tab.root), jobs, start, ...(tab.drawerSpec ? { drawer: tab.drawerSpec } : {}), ...(tab.labels ? { labels: tab.labels } : {}) };
+    return { layout: spec(tab.root), jobs, start, initial, ...(tab.drawerSpec ? { drawer: tab.drawerSpec } : {}), ...(tab.labels ? { labels: tab.labels } : {}) };
   }
 
   leaderCardShown(): boolean {
@@ -1722,6 +1732,7 @@ export class Workspace {
       workspaceId: options.workspaceId ?? newWorkspaceId(),
       createdAt: options.createdAt ?? this.now(),
       ...(options.described ? { described: options.described } : {}),
+      ...(options.saved?.initial ? { initialJobs: options.saved.initial } : {}),
     };
     this.tabs.splice(this.tabs.length === 0 ? 0 : this.active + 1, 0, tab);
     this.active = this.tabs.length === 1 ? 0 : this.active + 1;
@@ -1729,6 +1740,27 @@ export class Workspace {
     const starting = (options.withJobs ?? true) ? (options.saved && !options.allJobs ? options.saved.start : tab.layoutJobs.map((_, index) => index)) : [];
     for (const index of starting) if (index < tab.layoutJobs.length) this.runLayoutJob(tab, index);
     this.remember(tab);
+    if (options.saved && !options.allJobs && (options.withJobs ?? true)) this.offerJobs(tab);
+  }
+
+  private stoppedJobs(tab: Tab): number[] {
+    return tab.layoutJobs.flatMap((_, index) => {
+      const id = tab.layoutRuns.get(index);
+      return id !== undefined && this.jobStatus(id)?.state === "running" ? [] : [index];
+    });
+  }
+
+  private offerJobs(tab: Tab): void {
+    const stopped = this.stoppedJobs(tab);
+    if (stopped.length === 0) return;
+    const initial = stopped.filter((index) => tab.initialJobs === undefined || tab.initialJobs.includes(index));
+    const label = (index: number) => tab.layoutJobs[index]!.name ?? tab.layoutJobs[index]!.command.join(" ");
+    const candidates: SwitchEntry[] = [
+      ...(initial.length > 0 && initial.length < stopped.length ? [{ kind: "tab" as const, name: `Its initial jobs (${initial.length})`, dir: initial.map(label).join(", "), jobs: "initial" as const }] : []),
+      { kind: "tab", name: stopped.length === 1 ? "Its job" : `All its jobs (${stopped.length})`, dir: stopped.map(label).join(", "), jobs: "all" },
+      ...(stopped.length > 1 ? stopped.map((index): SwitchEntry => ({ kind: "tab", name: label(index), dir: tab.layoutJobs[index]!.command.join(" "), job: index })) : []),
+    ];
+    this.prompt = { kind: "start-jobs", title: `Start ${tab.described?.title ?? tab.name}'s jobs?`, detail: "Esc starts none", text: "", candidates, matches: candidates, marked: [], selected: 0, target: tab.workspaceId };
   }
 
   private createLayoutPanes(tab: Tab): void {
@@ -1762,7 +1794,7 @@ export class Workspace {
 
   private runLayoutJob(tab: Tab, index: number): void {
     const spec = tab.layoutJobs[index]!;
-    const id = this.runJob(tab.layoutFocus, spec.command, spec.name, { cwd: tab.cwd, dock: spec.dock });
+    const id = this.runJob(tab.layoutFocus, spec.command, spec.name, { cwd: spec.cwd ?? tab.cwd, dock: spec.dock });
     const started = id === undefined ? undefined : this.jobStatus(id);
     if (!started) return;
     started.layout = true;
@@ -1837,7 +1869,7 @@ export class Workspace {
       return this.commitPrompt(prompt, !key.meta);
     }
     const matches = prompt.matches ?? [];
-    if ((prompt.kind === "switch" || prompt.kind === "questions") && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
+    if ((prompt.kind === "switch" || prompt.kind === "questions" || prompt.kind === "start-jobs") && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
       const index = Number(key.sequence) - 1;
       if (index >= matches.length) {
         this.message = `There is no row ${key.sequence}`;
@@ -1853,7 +1885,7 @@ export class Workspace {
     }
     if (prompt.marked && key.sequence === " ") {
       const selected = matches[prompt.selected];
-      if (selected && selected.kind !== "tab") prompt.marked = toggleMark(prompt.marked, selected);
+      if (selected && (selected.kind !== "tab" || selected.job !== undefined)) prompt.marked = toggleMark(prompt.marked, selected);
       return;
     }
     if (key.name === "tab") {
@@ -1874,6 +1906,17 @@ export class Workspace {
       case "rename-tab":
         if (text) this.tab.name = text;
         return this.remember(this.tab);
+      case "start-jobs": {
+        const tab = this.tabs.find((candidate) => candidate.workspaceId === prompt.target);
+        if (!tab) return;
+        const stopped = this.stoppedJobs(tab);
+        const entry = prompt.matches?.[prompt.selected];
+        const marked = (prompt.marked ?? []).flatMap((mark) => (mark.job === undefined ? [] : [mark.job]));
+        const chosen =
+          marked.length > 0 ? marked : entry?.jobs === "all" ? stopped : entry?.jobs === "initial" ? stopped.filter((index) => tab.initialJobs === undefined || tab.initialJobs.includes(index)) : entry?.job !== undefined ? [entry.job] : [];
+        for (const index of chosen) if (stopped.includes(index)) this.runLayoutJob(tab, index);
+        return;
+      }
       case "questions": {
         const question = prompt.matches?.[prompt.selected]?.question;
         if (question) this.goToQuestion(question);
