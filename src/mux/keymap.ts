@@ -7,6 +7,7 @@ export type Command =
   | { type: "pass" }
   | { type: "palette" }
   | { type: "switcher" }
+  | { type: "questions" }
   | { type: "focus"; direction: Direction }
   | { type: "cycle-pane"; delta: number }
   | { type: "swap-pane"; direction: Direction }
@@ -83,6 +84,7 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["alt+o"], command: { type: "cycle-pane", delta: -1 }, name: "previous pane" },
       { keys: ["alt+e"], command: { type: "cycle-pane", delta: 1 }, name: "next pane" },
       { keys: ["alt+u"], command: { type: "switcher" }, name: "workspaces" },
+      { keys: ["alt+q"], command: { type: "questions" }, name: "questions waiting for you" },
       { keys: ["alt+a"], command: { type: "next-attention" }, name: "next agent needing you" },
       { keys: ["alt+c"], command: { type: "compose-claude" }, name: "message Claude" },
       { keys: ["alt+shift+c", "alt+shift+C"], command: { type: "context-claude" }, name: "message Claude about this" },
@@ -317,6 +319,7 @@ export const leaderGroups: KeyGroup[] = [
 export const withoutLeader: Hint[] = [
   { keys: "Alt h/t/n/s", description: "focus" },
   { keys: "Alt u", description: "workspaces" },
+  { keys: "Alt q", description: "questions" },
   { keys: "Alt c", description: "Claude" },
   { keys: "Alt p", description: "peek" },
   { keys: "Alt j", description: "job" },

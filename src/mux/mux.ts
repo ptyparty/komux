@@ -393,6 +393,10 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       workspace.openJob(id);
       refresh();
     },
+    onOpenQuestions: () => {
+      workspace.openQuestions();
+      refresh();
+    },
     jobLine: (id) => jobTails.get(id)?.line,
     conversationTitle: (dir) => conversations.title(dir),
     onOpenKeys: () => {

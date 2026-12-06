@@ -32,10 +32,11 @@ export type Tab = {
   createdAt: number;
   described?: Description;
 };
-export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description };
+export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description; question?: Question };
 
 export type PopupSize = { width: number; height: number };
-export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string };
+export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string; openedAt?: number };
+export type Question = { title: string; tabId: number; at: number; popup?: PaneId; pane?: PaneId };
 
 export type JobState = "running" | "succeeded" | "failed";
 export type Job = { id: PaneId; tabId: number; name: string; command?: string[]; state: JobState; code?: number | null; started: number; finished?: number; seen: boolean; agent?: boolean; dock: boolean; layout?: boolean; startedBy?: PaneId };
@@ -68,7 +69,7 @@ const drawerHeights = { initial: 40, step: 10, min: 20, max: 80 };
 const leaderDelayMs = 300;
 
 export type Prompt = {
-  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job" | "rename-workspace" | "delete-workspace";
+  kind: "rename-tab" | "rename-pane" | "close-tab" | "restart-tab" | "switch" | "run-job" | "rename-workspace" | "delete-workspace" | "questions";
   title: string;
   detail?: string;
   text: string;
@@ -118,7 +119,7 @@ export interface PaneHost {
 
 export type InputKey = Key & { sequence: string };
 
-const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+p", "alt+c", "alt+j"]);
+const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+p", "alt+c", "alt+j", "alt+u", "alt+q"]);
 
 export class Workspace {
   tabs: Tab[] = [];
@@ -139,6 +140,7 @@ export class Workspace {
   private fresh: string | undefined;
   readonly popups: Popup[] = [];
   readonly agents = new Map<PaneId, AgentState>();
+  private readonly waitingSince = new Map<PaneId, number>();
   readonly replies = new Map<PaneId, Reply[]>();
   private readonly beforeTurn = new Map<PaneId, AgentState | undefined>();
   private readonly quieted = new Set<PaneId>();
@@ -253,7 +255,7 @@ export class Workspace {
 
   openPopup(id: PaneId, title: string, askingPane?: PaneId): boolean {
     const owner = this.tabOf(askingPane) ?? this.tab;
-    this.popups.push({ id, title, tabId: owner.id, kind: "ask", askingPane });
+    this.popups.push({ id, title, tabId: owner.id, kind: "ask", askingPane, openedAt: this.now() });
     return owner !== this.tab || (askingPane !== undefined && askingPane !== this.focused);
   }
 
@@ -487,6 +489,7 @@ export class Workspace {
   setAgentState(id: PaneId, state: AgentState | undefined, reply?: string, toast?: QuietToast, wakeup = false): boolean {
     if (!this.tabOf(id)) return false;
     if (state === undefined) {
+      this.waitingSince.delete(id);
       this.agents.delete(id);
       this.beforeTurn.delete(id);
       this.quieted.delete(id);
@@ -498,6 +501,8 @@ export class Workspace {
     }
     this.markAgent(id);
     const previous = this.agents.get(id);
+    if (state !== "waiting") this.waitingSince.delete(id);
+    else if (previous !== "waiting") this.waitingSince.set(id, this.now());
     const busy = previous === "working" || previous === "waiting";
     if (state === "working" && wakeup && this.wakeups.has(id)) return false;
     if (state === "working" && !busy) this.activities.delete(id);
@@ -882,6 +887,47 @@ export class Workspace {
     if (badges.size === 0) this.badges.delete(tabId);
     else this.badges.set(tabId, badges);
     return true;
+  }
+
+  questions(): Question[] {
+    const asks = this.popups.filter((popup) => popup.kind === "ask" && this.tabs.some((tab) => tab.id === popup.tabId));
+    const asking = new Set(asks.flatMap((popup) => (popup.askingPane === undefined ? [] : [popup.askingPane])));
+    const fromPopups = asks.map((popup): Question => ({ title: popup.title, tabId: popup.tabId, at: popup.openedAt ?? 0, popup: popup.id, ...(popup.askingPane !== undefined ? { pane: popup.askingPane } : {}) }));
+    const waiting = [...this.agents].flatMap(([id, state]): Question[] => {
+      const tab = this.tabOf(id);
+      if (state !== "waiting" || asking.has(id) || !tab) return [];
+      return [{ title: `${this.paneNames.get(id) ?? "Claude"} is waiting for you`, tabId: tab.id, at: this.waitingSince.get(id) ?? 0, pane: id }];
+    });
+    return [...fromPopups, ...waiting].sort((a, b) => a.at - b.at);
+  }
+
+  openQuestions(): void {
+    const candidates = this.questions().flatMap((question): SwitchEntry[] => {
+      const tab = this.tabs.find((candidate) => candidate.id === question.tabId);
+      if (!tab) return [];
+      return [{ kind: "tab", name: question.title, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, at: question.at, workspaceId: tab.workspaceId, question, described: { title: question.title, detail: tab.described?.title ?? tab.name } }];
+    });
+    if (candidates.length === 0) {
+      this.message = "No questions waiting";
+      return;
+    }
+    this.prompt = { kind: "questions", title: "Questions", detail: "oldest first", text: "", candidates, matches: candidates, selected: 0 };
+  }
+
+  goToQuestion(question: Question): void {
+    const index = this.tabs.findIndex((tab) => tab.id === question.tabId);
+    if (index < 0) return;
+    this.active = index;
+    const popup = question.popup === undefined ? -1 : this.popups.findIndex((candidate) => candidate.id === question.popup);
+    if (popup >= 0) {
+      const [shown] = this.popups.splice(popup, 1);
+      shown!.hidden = false;
+      this.popups.unshift(shown!);
+      this.shownPopups.add(shown!.id);
+      this.host.redraw(shown!.id);
+      return;
+    }
+    if (question.pane !== undefined) this.goToAgent({ index, id: question.pane });
   }
 
   askingPanes(): Set<PaneId> {
@@ -1301,6 +1347,8 @@ export class Workspace {
         return this.openPalette(this.mode === "leader" || this.mode === "normal" ? undefined : this.mode);
       case "switcher":
         return this.openSwitcher();
+      case "questions":
+        return this.openQuestions();
       case "focus":
         return this.moveFocus(command.direction);
       case "swap-pane": {
@@ -1789,7 +1837,7 @@ export class Workspace {
       return this.commitPrompt(prompt, !key.meta);
     }
     const matches = prompt.matches ?? [];
-    if (prompt.kind === "switch" && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
+    if ((prompt.kind === "switch" || prompt.kind === "questions") && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
       const index = Number(key.sequence) - 1;
       if (index >= matches.length) {
         this.message = `There is no row ${key.sequence}`;
@@ -1826,6 +1874,11 @@ export class Workspace {
       case "rename-tab":
         if (text) this.tab.name = text;
         return this.remember(this.tab);
+      case "questions": {
+        const question = prompt.matches?.[prompt.selected]?.question;
+        if (question) this.goToQuestion(question);
+        return;
+      }
       case "rename-workspace":
         if (text && prompt.target) this.renameWorkspace(prompt.target, text);
         return prompt.fromPicker ? this.openSwitcher() : undefined;

@@ -18,7 +18,7 @@ export class MuxView {
   private readonly body: BoxRenderable;
   private readonly modeBar: TextRenderable;
   private readonly trayBar: TextRenderable;
-  private trayRanges: { start: number; end: number; index: number; job?: PaneId }[] = [];
+  private trayRanges: { start: number; end: number; index: number; job?: PaneId; questions?: boolean }[] = [];
   private readonly jobsBar: TextRenderable;
   private jobRanges: { start: number; end: number; id: PaneId }[] = [];
   private readonly hintBar: TextRenderable;
@@ -50,6 +50,7 @@ export class MuxView {
     private readonly actions: {
       onFocusPane: (id: PaneId) => void;
       onOpenWidget: (index: number) => void;
+      onOpenQuestions: () => void;
       onOpenJob: (id: PaneId) => void;
       onOpenKeys: () => void;
       jobLine: (id: PaneId) => string | undefined;
@@ -64,7 +65,8 @@ export class MuxView {
     this.trayBar.onMouseDown = (event) => {
       const offset = event.x - this.trayBar.screenX;
       const hit = this.trayRanges.find((range) => offset >= range.start && offset < range.end);
-      if (hit?.job !== undefined) this.actions.onOpenJob(hit.job);
+      if (hit?.questions) this.actions.onOpenQuestions();
+      else if (hit?.job !== undefined) this.actions.onOpenJob(hit.job);
       else if (hit) this.actions.onOpenWidget(hit.index);
     };
     this.jobsBar = new TextRenderable(renderer, { height: 1, flexShrink: 0, wrapMode: "none", bg: theme.surface });
@@ -160,6 +162,7 @@ export class MuxView {
   }
 
   private entryLook(entry: SwitchEntry): EntryLook {
+    if (entry.question) return { badge: "?", color: theme.warning, detail: entry.described?.detail, aside: age(Date.now() - entry.question.at) };
     const home = homedir();
     const dir = entry.dir.startsWith(`${home}/`) ? `~${entry.dir.slice(home.length)}` : entry.dir;
     const known = [entry.described?.detail, this.actions.conversationTitle(entry.dir), entry.kind === "project" ? undefined : dir].filter((part): part is string => part !== undefined && part !== "");
@@ -557,6 +560,13 @@ export class MuxView {
     const parts: Part[] = [];
     let column = 0;
     this.trayRanges = [];
+    const questions = this.workspace.questions().length;
+    if (questions > 0) {
+      const label = ` ? ${questions} `;
+      parts.push(bold(fg(theme.warning)(label)));
+      this.trayRanges.push({ start: 0, end: Bun.stringWidth(label), index: -1, questions: true });
+      column += Bun.stringWidth(label);
+    }
     for (const job of this.workspace.tabJobs()) {
       const text = this.workspace.trayTexts.get(job.id);
       if (text === undefined || text === "") continue;

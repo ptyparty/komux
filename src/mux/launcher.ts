@@ -53,7 +53,8 @@ export class Launcher {
       return;
     }
     const width = Math.max(Math.floor(this.renderer.width * 0.6) - 3, 20);
-    const switching = prompt.kind === "switch";
+    const switching = prompt.kind === "switch" || prompt.kind === "questions";
+    const asking = prompt.kind === "questions";
     this.title.content = styled([
       bold(fg(theme.text)(prompt.title)),
       ...(switching && prompt.detail ? [fg(theme.muted)(prompt.detail.padStart(Math.max(width - Bun.stringWidth(prompt.title), 0)))] : []),
@@ -65,15 +66,22 @@ export class Launcher {
     const marked = prompt.marked ?? [];
     const markedRows = marked.length > 0 ? marked.length + 2 : 0;
     const fixedRows = 2 + (this.detail.visible || switching ? 1 : 0) + 1 + 1 + markedRows + 2;
-    const path = switching && looksLikePath(prompt.text.trim());
+    const path = prompt.kind === "switch" && looksLikePath(prompt.text.trim());
     const shown = path ? [] : this.showMatches(prompt, Math.max(Math.floor((Math.floor(this.renderer.height * 0.75) - fixedRows - 2) / 2), 3));
     const matches = prompt.matches;
     this.matches.visible = matches !== undefined;
-    const lines = path ? [fg(theme.accent)("+ "), fg(theme.text)(`new workspace at ${prompt.text.trim()}`)] : shown.length > 0 ? this.matchLines(prompt, shown, width) : [fg(theme.muted)("No matching workspaces or projects")];
+    const none = asking ? "No matching questions" : "No matching workspaces or projects";
+    const lines = path ? [fg(theme.accent)("+ "), fg(theme.text)(`new workspace at ${prompt.text.trim()}`)] : shown.length > 0 ? this.matchLines(prompt, shown, width) : [fg(theme.muted)(none)];
     if (matches) this.matches.content = styled(lines);
     this.marked.visible = marked.length > 0;
     if (marked.length > 0) this.marked.content = styled(this.markedLines(marked, width));
-    const keys: [string, string][] = matches
+    const keys: [string, string][] = asking
+      ? [
+          ["⏎", "go"],
+          ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),
+          ["Esc", "close"],
+        ]
+      : matches
       ? [
           ["⏎", marked.length > 0 ? `open ${marked.length}` : "go"],
           ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),

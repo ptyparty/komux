@@ -2533,3 +2533,41 @@ describe("workspaces", () => {
     expect(host.commands.get(workspace.focused)).toEqual(["remax"]);
   });
 });
+
+describe("questions", () => {
+  test("Alt q lists every workspace's questions oldest first, and Enter shows the chosen one where it was asked", () => {
+    const clock = { now: 0 };
+    const workspace = new Workspace(new FakeHost(), "/home", undefined, () => clock.now);
+    const home = workspace.tab;
+    press(workspace, "ctrl+space", "w", "c");
+    const second = workspace.tab;
+    clock.now = 10;
+    const permission = workspace.reservePaneId();
+    workspace.openPopup(permission, "Allow Bash?", paneIds(home.root)[0]);
+    clock.now = 20;
+    const form = workspace.reservePaneId();
+    workspace.openPopup(form, "Deploy where?", paneIds(home.root)[0]);
+    clock.now = 30;
+    workspace.setAgentState(paneIds(second.root)[0]!, "waiting");
+    expect(workspace.questions().map((question) => question.title)).toEqual(["Allow Bash?", "Deploy where?", "Claude is waiting for you"]);
+    clock.now = 5000;
+    press(workspace, "alt+q");
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.name} · ${entry.described?.detail}`)).toEqual(["Allow Bash? · Tab #1", "Deploy where? · Tab #1", "Claude is waiting for you · Tab #2"]);
+    press(workspace, "2");
+    expect(workspace.tab).toBe(home);
+    expect(workspace.popup?.id).toBe(form);
+  });
+
+  test("Alt q opens over a question that's already showing, and says so when there are none", () => {
+    const clock = { now: 0 };
+    const workspace = new Workspace(new FakeHost(), "/home", undefined, () => clock.now);
+    press(workspace, "alt+q");
+    expect(workspace.message).toBe("No questions waiting");
+    workspace.openPopup(workspace.reservePaneId(), "Allow Write?", workspace.focused);
+    clock.now = 5000;
+    expect(workspace.popup?.title).toBe("Allow Write?");
+    press(workspace, "alt+q");
+    expect(workspace.prompt?.kind).toBe("questions");
+  });
+});
+
