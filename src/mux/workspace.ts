@@ -1425,17 +1425,24 @@ export class Workspace {
       case "new-tab":
         return this.openTab(this.config.defaultCwd ? expandHome(this.config.defaultCwd) : this.host.cwd(this.focused));
       case "restart-tab":
-        this.prompt = { kind: "restart-tab", title: "Restart workspace", detail: `Type "${this.tab.name}" to rebuild it from its layout`, text: "", selected: 0 };
+        this.prompt = { kind: "restart-tab", title: "Restart workspace", detail: `Type "yes" to rebuild ${this.tab.described?.title ?? this.tab.name} from its layout, with a new Claude`, text: "", selected: 0 };
         return;
-      case "close-tab":
-        this.prompt = { kind: "close-tab", title: "Close workspace", detail: `Type "${this.tab.name}" to close it; it stays in Alt u`, text: "", selected: 0 };
+      case "close-tab": {
+        if (this.tabs.length === 1) {
+          this.message = "The only open workspace can't be closed; Ctrl Space s Q quits komux";
+          return;
+        }
+        const name = this.tab.described?.title ?? this.tab.name;
+        this.closeTab();
+        this.message = `Closed ${name}; Alt u reopens it`;
         return;
+      }
       case "rename-tab":
         this.prompt = { kind: "rename-tab", title: "Rename workspace", text: this.tab.name, selected: 0 };
         return;
       case "delete-workspace": {
         const title = this.tab.described?.title ?? this.tab.name;
-        this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}, closing it`, text: "", selected: 0, target: this.tab.workspaceId };
+        this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Type "yes" to delete ${title}, closing it`, text: "", selected: 0, target: this.tab.workspaceId };
         return;
       }
       case "detach":
@@ -1594,7 +1601,7 @@ export class Workspace {
       this.prompt = undefined;
       this.message = this.newWorkspaceLike(record, !key.meta);
     } else if (key.name === "d") {
-      this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Press y to delete ${title}${this.isOpen(record.id) ? ", closing it" : ""}`, text: "", selected: 0, target: record.id, fromPicker: true };
+      this.prompt = { kind: "delete-workspace", title: "Delete workspace", detail: `Type "yes" to delete ${title}${this.isOpen(record.id) ? ", closing it" : ""}`, text: "", selected: 0, target: record.id, fromPicker: true };
     } else {
       this.prompt = { kind: "rename-workspace", title: "Rename workspace", text: record.title, selected: 0, target: record.id, fromPicker: true };
     }
@@ -1885,15 +1892,9 @@ export class Workspace {
 
   private editPrompt(key: InputKey): void {
     const prompt = this.prompt!;
-    if (prompt.kind === "delete-workspace") {
-      this.prompt = undefined;
-      if (key.sequence === "y" && prompt.target) this.message = this.deleteWorkspace(prompt.target) ?? "Deleted the workspace";
-      else this.message = "Kept the workspace";
-      if (prompt.fromPicker && !this.quit) this.openSwitcher();
-      return;
-    }
     if (key.name === "escape") {
       this.prompt = undefined;
+      if (prompt.kind === "delete-workspace" && prompt.fromPicker) this.openSwitcher();
       return;
     }
     if (prompt.kind === "switch" && this.switchAction(key, prompt)) return;
@@ -1963,6 +1964,9 @@ export class Workspace {
         if (text && prompt.target) this.renameWorkspace(prompt.target, text);
         return prompt.fromPicker ? this.openSwitcher() : undefined;
       case "delete-workspace":
+        if (text === "yes" && prompt.target) this.message = this.deleteWorkspace(prompt.target) ?? "Deleted the workspace";
+        else this.message = "Kept the workspace";
+        if (prompt.fromPicker && !this.quit) this.openSwitcher();
         return;
       case "rename-pane":
         if (text) this.paneNames.set(this.focused, text);
@@ -1972,11 +1976,9 @@ export class Workspace {
         if (text) this.runJob(this.focused, this.host.shellCommand(text), text);
         return;
       case "close-tab":
-        if (prompt.text === this.tab.name) return this.closeTab();
-        this.message = "Kept the workspace open";
         return;
       case "restart-tab":
-        if (prompt.text === this.tab.name) return this.restartTab();
+        if (text === "yes") return this.restartTab();
         this.message = "Left the workspace running";
         return;
       case "switch": {

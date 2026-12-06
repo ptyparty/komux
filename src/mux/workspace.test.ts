@@ -273,30 +273,30 @@ describe("Workspace", () => {
     expect(workspace.focused).toBe(1);
   });
 
-  test("workspace mode makes a new workspace, and d deletes the current one after a y", () => {
+  test("workspace mode makes a new workspace, and d deletes the current one once yes is typed", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     press(workspace, "ctrl+space", "w", "c", "ctrl+space", "w", "c");
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1", "Tab #2", "Tab #3"]);
     const third = workspace.tab.workspaceId;
-    press(workspace, "ctrl+space", "w", "d", "y");
+    press(workspace, "ctrl+space", "w", "d", "y", "return");
+    expect(workspace.tabs).toHaveLength(3);
+    press(workspace, "ctrl+space", "w", "d");
+    type(workspace, "yes");
+    press(workspace, "return");
     expect([workspace.isOpen(third), host.records.some((record) => record.id === third), workspace.tabs.length]).toEqual([false, false, 2]);
   });
 
-  test("closing a tab requires typing its name", () => {
+  test("closing a workspace needs no confirming, but the only open one stays", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     press(workspace, "ctrl+space", "w", "c", "ctrl+space", "w", "x");
-    expect(workspace.prompt).toMatchObject({ title: "Close workspace", detail: 'Type "Tab #2" to close it; it stays in Alt u' });
-    type(workspace, "nope");
-    press(workspace, "return");
-    expect(workspace.tabs).toHaveLength(2);
-    expect(workspace.message).toBe("Kept the workspace open");
-    press(workspace, "ctrl+space", "w", "x");
-    type(workspace, "Tab #2");
-    press(workspace, "return");
+    expect(workspace.prompt).toBeUndefined();
     expect(workspace.tabs.map((tab) => tab.name)).toEqual(["Tab #1"]);
     expect(host.destroyed).toEqual([2]);
+    expect(workspace.message).toBe("Closed Tab #2; Alt u reopens it");
+    press(workspace, "ctrl+space", "w", "x");
+    expect([workspace.tabs.length, workspace.quit]).toEqual([1, false]);
   });
 
   test("renaming tabs and panes", () => {
@@ -1300,10 +1300,12 @@ describe("Workspace", () => {
       expect(host.destroyed).toEqual([3]);
       expect(workspace.tab.drawer).toBeUndefined();
       expect(paneIds(workspace.tab.root)).toEqual([1, 2]);
-      press(workspace, "alt+d", "ctrl+space", "w", "x");
-      type(workspace, workspace.tab.name);
-      press(workspace, "return");
-      expect(host.destroyed).toContain(4);
+      press(workspace, "ctrl+space", "w", "c");
+      workspace.active = 0;
+      press(workspace, "alt+d");
+      const drawer = workspace.tab.drawer!.id;
+      press(workspace, "ctrl+space", "w", "x");
+      expect(host.destroyed).toContain(drawer);
     });
 
     test("a click on a layout pane leaves the drawer, and focusing the drawer shows it", () => {
@@ -1879,7 +1881,7 @@ describe("Workspace", () => {
       press(workspace, "alt+j");
       press(workspace, "ctrl+space", "w", "shift+r", "x", "return");
       expect(workspace.message).toBe("Left the workspace running");
-      press(workspace, "ctrl+space", "w", "shift+r", ..."merlot".split(""), "return");
+      press(workspace, "ctrl+space", "w", "shift+r", ..."yes".split(""), "return");
       expect(workspace.tab).toBe(tab);
       expect(host.destroyed).toEqual(expect.arrayContaining([...before, layoutJob, adHoc]));
       expect(paneIds(tab.root)).toHaveLength(2);
@@ -2180,7 +2182,7 @@ describe("command palette", () => {
     type(workspace, "delete workspace");
     press(workspace, "return");
     expect([workspace.prompt?.kind, workspace.mode]).toEqual(["delete-workspace", "workspace"]);
-    press(workspace, "n");
+    press(workspace, "escape");
     expect([workspace.prompt, workspace.tabs.length]).toEqual([undefined, 2]);
     press(workspace, "?", "escape");
     expect([workspace.palette, workspace.mode]).toEqual([undefined, "workspace"]);
@@ -2439,7 +2441,7 @@ describe("workspaces", () => {
     expect(workspace.tab.workspaceId).toBe("w");
   });
 
-  test("Ctrl d deletes the chosen workspace after a y, closing it if it's open, and keeps it otherwise", () => {
+  test("Ctrl d deletes the chosen workspace once yes is typed, closing it if it's open, and keeps it otherwise", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host, "/home", ide);
     workspace.openProject("merlot");
@@ -2447,9 +2449,11 @@ describe("workspaces", () => {
     workspace.active = 0;
     press(workspace, "alt+u", "ctrl+d");
     expect(workspace.prompt?.kind).toBe("delete-workspace");
-    press(workspace, "n");
+    press(workspace, "escape");
     expect([workspace.prompt?.kind, workspace.isOpen(merlot)]).toEqual(["switch", true]);
-    press(workspace, "ctrl+d", "y");
+    press(workspace, "ctrl+d");
+    type(workspace, "yes");
+    press(workspace, "return");
     expect([workspace.isOpen(merlot), host.records.some((record) => record.id === merlot)]).toEqual([false, false]);
     workspace.snapshot();
     expect(host.records.some((record) => record.id === merlot)).toBe(false);
@@ -2532,7 +2536,7 @@ describe("workspaces", () => {
     press(workspace, "return");
     expect(host.commands.get(workspace.focused)).toEqual(["old"]);
     press(workspace, "ctrl+space", "w", "shift+r");
-    type(workspace, "merlot");
+    type(workspace, "yes");
     press(workspace, "return");
     expect(host.commands.get(workspace.focused)).toEqual(["remax"]);
   });
