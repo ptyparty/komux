@@ -184,7 +184,7 @@ export class Workspace {
     const startup = namedTabs(config).filter((tab) => config.startup.includes(tab.name));
     startup.sort((a, b) => config.startup.indexOf(a.name) - config.startup.indexOf(b.name));
     if (startup.length === 0) this.openTab(initialCwd);
-    for (const tab of startup) this.showProject(tab);
+    for (const tab of startup) this.showProject(tab, true, {}, true);
     this.active = 0;
     this.selectFocusedTabs();
     if (startup.length === 0 && this.host.workspaces().some((record) => !this.isOpen(record.id))) {
@@ -1237,7 +1237,7 @@ export class Workspace {
     this.selectFocusedTabs();
   }
 
-  private showProject(project: Project, withJobs = true, args: Record<string, string> = {}): string | undefined {
+  private showProject(project: Project, withJobs = true, args: Record<string, string> = {}, allJobs = false): string | undefined {
     const opened = projectTab(this.config, project, args);
     if ("error" in opened) return opened.error;
     const wanted: Opened = { project, ...(Object.keys(args).length > 0 ? { args } : {}) };
@@ -1247,7 +1247,7 @@ export class Workspace {
       return undefined;
     }
     const kept = this.host.workspaces().find((record) => !this.isOpen(record.id) && openedKey(record) === openedKey(wanted));
-    if (kept) return this.reopen(kept, withJobs);
+    if (kept) return this.reopen(kept, withJobs, allJobs);
     this.openTab(project.dir, { ...opened, withJobs, opened: wanted });
     return undefined;
   }
@@ -1256,7 +1256,7 @@ export class Workspace {
     return this.tabs.some((tab) => tab.workspaceId === workspaceId);
   }
 
-  reopen(record: WorkspaceRecord, withJobs = true): string | undefined {
+  reopen(record: WorkspaceRecord, withJobs = true, allJobs = false): string | undefined {
     const open = this.tabs.findIndex((tab) => tab.workspaceId === record.id);
     if (open >= 0) {
       this.active = open;
@@ -1265,7 +1265,7 @@ export class Workspace {
     const opened: Opened = { project: record.project, ...(record.args ? { args: record.args } : {}) };
     const kept = { name: record.title, opened, workspaceId: record.id, createdAt: record.createdAt, ...(record.described ? { described: record.described } : {}) };
     if (record.saved) {
-      this.openTab(record.project.dir, { ...kept, saved: record.saved, withJobs });
+      this.openTab(record.project.dir, { ...kept, saved: record.saved, withJobs, allJobs });
       return undefined;
     }
     const fresh = projectTab(this.config, record.project, record.args ?? {});
@@ -1697,7 +1697,7 @@ export class Workspace {
 
   private openTab(
     cwd: string | undefined,
-    options: { name?: string; layout?: LayoutEntry; withJobs?: boolean; opened?: Opened; saved?: SavedTab; workspaceId?: string; createdAt?: number; described?: Description } = {},
+    options: { name?: string; layout?: LayoutEntry; withJobs?: boolean; allJobs?: boolean; opened?: Opened; saved?: SavedTab; workspaceId?: string; createdAt?: number; described?: Description } = {},
   ): void {
     const number = this.nextTabNumber++;
     const entry: LayoutEntry | undefined = options.saved
@@ -1726,7 +1726,7 @@ export class Workspace {
     this.tabs.splice(this.tabs.length === 0 ? 0 : this.active + 1, 0, tab);
     this.active = this.tabs.length === 1 ? 0 : this.active + 1;
     this.createLayoutPanes(tab);
-    const starting = (options.withJobs ?? true) ? (options.saved ? options.saved.start : tab.layoutJobs.map((_, index) => index)) : [];
+    const starting = (options.withJobs ?? true) ? (options.saved && !options.allJobs ? options.saved.start : tab.layoutJobs.map((_, index) => index)) : [];
     for (const index of starting) if (index < tab.layoutJobs.length) this.runLayoutJob(tab, index);
     this.remember(tab);
   }

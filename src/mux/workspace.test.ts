@@ -2571,3 +2571,14 @@ describe("questions", () => {
   });
 });
 
+describe("startup workspaces", () => {
+  test("a startup workspace reopened when komux starts runs all its layout jobs, not only its Claude", () => {
+    const config = configSchema.parse({ tabs: { "*": { layout: "q-space", cwd: "/work" } }, startup: ["*"], layouts: { "q-space": { jobs: [{ name: "server", command: ["q-space", "serve"] }], row: [{ command: ["q-space", "pane", "stories"] }] } } });
+    const host = new FakeHost();
+    host.records = [{ id: "q", title: "*", project: { name: "*", dir: "/work", layout: "q-space" }, saved: { layout: { command: ["q-space", "pane", "stories"] }, jobs: [{ name: "server", command: ["q-space", "serve"], dock: false }], start: [] }, createdAt: 1, usedAt: 1 }];
+    const workspace = new Workspace(host, "/home", config);
+    expect(workspace.tab.workspaceId).toBe("q");
+    expect(host.jobs.map(([, command]) => command)).toEqual([["q-space", "serve"]]);
+  });
+});
+
