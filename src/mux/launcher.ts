@@ -159,7 +159,9 @@ export class Launcher {
 
   private showMatches(prompt: Prompt, rows: number): SwitchEntry[] {
     const matches = prompt.matches ?? [];
-    if (prompt.selected < this.firstShown) this.firstShown = prompt.selected;
+    let top = prompt.selected;
+    while (top > 0 && matches[top - 1]!.current) top--;
+    if (top < this.firstShown) this.firstShown = top;
     if (prompt.selected >= this.firstShown + rows) this.firstShown = prompt.selected - rows + 1;
     this.firstShown = Math.max(Math.min(this.firstShown, matches.length - rows), 0);
     return matches.slice(this.firstShown, this.firstShown + rows);
