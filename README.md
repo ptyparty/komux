@@ -351,6 +351,8 @@ Each tab in the event stream carries its workspace's id as `workspace`. A progra
 {"method":"workspace.open","params":{"id":"5f0c…"}}
 ```
 
+`project.open` takes `"focus": false` to open a workspace without going to it, as `komux project --no-focus` does, so a program can start one in the background.
+
 ## Images
 
 When the terminal komux is attached to supports kitty graphics, programs in panes can show images using kitty's Unicode placeholders, the same way they would inside tmux. In fish panes, `kitten icat shot.png` adds `--unicode-placeholder` for you; elsewhere, pass it yourself. The image scrolls and moves with the pane's text, and it shows in tabs and popups.

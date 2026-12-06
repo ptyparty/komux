@@ -11,8 +11,8 @@ export const controlRequest = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("project.open"),
     params: z.union([
-      z.object({ target: z.string().min(1), layout: z.string().min(1).optional(), args: z.record(z.string(), z.string()).default({}) }),
-      z.object({ repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/), layout: z.string().min(1).optional(), args: z.record(z.string(), z.string()).default({}) }),
+      z.object({ target: z.string().min(1), layout: z.string().min(1).optional(), args: z.record(z.string(), z.string()).default({}), focus: z.boolean().default(true).describe("Go to the workspace; false opens it and stays where you are") }),
+      z.object({ repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/), layout: z.string().min(1).optional(), args: z.record(z.string(), z.string()).default({}), focus: z.boolean().default(true) }),
     ]),
   }),
   z.object({

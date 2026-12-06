@@ -641,11 +641,14 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return { ok: true };
         }
         case "project.open": {
-          const { layout, args } = request.params;
+          const { layout, args, focus } = request.params;
           const target = "target" in request.params ? request.params.target : { repo: request.params.repo };
+          const before = workspace.tab.id;
           const error = workspace.openProject(target, true, { layout, args });
+          const opened = workspace.tab;
+          if (!error && !focus) workspace.focusTab(before);
           refresh();
-          return error ? { ok: false, error } : { ok: true, result: { tabId: workspace.tab.id, tabDir: tabDirs.tabDir(workspace.tab.id), workspace: workspace.tab.workspaceId } };
+          return error ? { ok: false, error } : { ok: true, result: { tabId: opened.id, tabDir: tabDirs.tabDir(opened.id), workspace: opened.workspaceId } };
         }
         case "claude.start": {
           const { target, resume, prompt, layout, args } = request.params;

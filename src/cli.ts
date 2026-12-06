@@ -24,10 +24,10 @@ Usage:
       List running sessions.
   komux kill NAME
       End a session and every program running in it.
-  komux project NAME|PATH|--repo OWNER/REPO [--layout NAME] [--arg KEY=VALUE]...
+  komux project NAME|PATH|--repo OWNER/REPO [--layout NAME] [--arg KEY=VALUE]... [--no-focus]
       From inside a session, open a project in a new tab, or switch to its tab if it is open.
       --repo finds the repo's clone under the project roots. --layout picks a layout, and
-      --arg fills in the args it declares.
+      --arg fills in the args it declares. --no-focus opens it without going there.
   komux pane open [--right|--below|--tab|--popup] [--name NAME] [--no-focus] [--width PCT] [--height PCT] -- COMMAND...
       From inside a session, open a pane running COMMAND beside this one, or over this tab with --popup.
       A popup closes when COMMAND succeeds; --width and --height size it. Prints the new pane's id.
@@ -391,7 +391,7 @@ async function wakeCommand(): Promise<void> {
 }
 
 async function projectCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { repo: { type: "string" }, layout: { type: "string" }, arg: { type: "string", multiple: true } });
+  const { values, positionals } = parse(args, { repo: { type: "string" }, layout: { type: "string" }, arg: { type: "string", multiple: true }, "no-focus": { type: "boolean" } });
   const [target, ...extra] = positionals;
   if (extra.length > 0) throw new UsageError(`unexpected ${extra[0]}`);
   if (target && values.repo) throw new UsageError("give a project name or --repo, not both");
@@ -400,7 +400,7 @@ async function projectCommand(args: string[]): Promise<void> {
   const layoutArgs = Object.fromEntries((values.arg ?? []).map(layoutArg));
   const socket = process.env.KOMUX_SOCKET;
   if (!socket) throw new UsageError("komux project works from inside a komux session");
-  const choice = { ...(values.layout ? { layout: values.layout } : {}), args: layoutArgs };
+  const choice = { ...(values.layout ? { layout: values.layout } : {}), args: layoutArgs, focus: !values["no-focus"] };
   const params = target ? { target, ...choice } : { repo: values.repo!, ...choice };
   const response = await sendControl(socket, { method: "project.open", params }).catch((error: Error) => {
     throw new SessionError(error.message);
