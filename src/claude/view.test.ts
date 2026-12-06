@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 async function open() {
-  setup = await createTestRenderer({ width: 80, height: 20 });
+  setup = await createTestRenderer({ width: 80, height: 20, exitOnCtrlC: false });
   const sent: string[] = [];
   const interrupts: number[] = [];
   const session = {
@@ -28,10 +28,11 @@ async function open() {
     interrupt: () => interrupts.push(1),
   };
   let quit = false;
-  view = new ClaudeView(setup.renderer, session as unknown as ClaudeSession, () => (quit = true));
+  const hides: number[] = [];
+  view = new ClaudeView(setup.renderer, session as unknown as ClaudeSession, () => (quit = true), () => hides.push(1));
   view.render();
   await setup.renderOnce();
-  return { setup, session, sent, interrupts, quitted: () => quit };
+  return { setup, session, sent, interrupts, hides, quitted: () => quit };
 }
 
 async function frame(setup: TestRendererSetup): Promise<string> {
@@ -55,16 +56,19 @@ describe("native Claude slash completion", () => {
     expect(sent).toEqual(["/context"]);
   });
 
-  test("Esc hides the list, but still interrupts a working Claude", async () => {
-    const { setup, session, interrupts } = await open();
+  test("Esc closes the list first, then hides the view without interrupting a working Claude; Ctrl+c interrupts", async () => {
+    const { setup, session, interrupts, hides } = await open();
     await setup.mockInput.typeText("/co");
     expect(await frame(setup)).toContain("Show context usage");
     setup.mockInput.pressEscape();
     expect(await frame(setup)).not.toContain("Show context usage");
-    expect(interrupts).toEqual([]);
+    expect([interrupts, hides]).toEqual([[], []]);
     session.transcript.state = "working";
     await setup.mockInput.typeText("m");
     setup.mockInput.pressEscape();
+    await frame(setup);
+    expect([interrupts, hides]).toEqual([[], [1]]);
+    setup.mockInput.pressCtrlC();
     await frame(setup);
     expect(interrupts).toEqual([1]);
   });

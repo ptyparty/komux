@@ -123,7 +123,7 @@ export async function runClaude(args: string[], options: { pick: boolean; prompt
       reportMode(target.transcript.mode);
       target.transcript.replay(history);
       if (cleared) target.transcript.notice("New conversation · /resume goes back to the last one");
-      view = new ClaudeView(renderer, target, leave);
+      view = new ClaudeView(renderer, target, leave, () => void hideOwnJob());
       view.render();
       deliverTo = (text) => {
         const how = leaveCommand(text);

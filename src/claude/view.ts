@@ -36,6 +36,7 @@ export class ClaudeView {
     private readonly renderer: CliRenderer,
     private readonly session: ClaudeSession,
     private readonly onLeave: (how: Leave) => void,
+    private readonly onHide: () => void = () => undefined,
   ) {
     this.style = markdownStyle(renderer);
     const root = (this.root = new BoxRenderable(renderer, { flexDirection: "column", width: "100%", height: "100%", backgroundColor: theme.background }));
@@ -47,7 +48,7 @@ export class ClaudeView {
       minHeight: 1,
       maxHeight: 8,
       wrapMode: "word",
-      placeholder: "Message Claude · / commands · Enter send · Alt+Enter newline · Shift+Tab mode · Esc interrupt · Ctrl+d quit",
+      placeholder: "Message Claude · / commands · Enter send · Alt+Enter newline · Shift+Tab mode · Esc hide · Ctrl+c interrupt · Ctrl+d quit",
       placeholderColor: theme.muted,
       textColor: theme.text,
       focusedTextColor: theme.text,
@@ -113,8 +114,11 @@ export class ClaudeView {
       return;
     }
     const state = this.session.transcript.state;
-    if (key.name === "escape" && (state === "working" || state === "waiting")) {
+    if (key.ctrl && key.name === "c" && (state === "working" || state === "waiting")) {
       this.session.interrupt();
+      key.preventDefault();
+    } else if (key.name === "escape") {
+      this.onHide();
       key.preventDefault();
     } else if (key.name === "pageup" || key.name === "pagedown") {
       this.scroll.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(this.scroll.height - 2, 1));
