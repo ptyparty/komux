@@ -33,7 +33,7 @@ export type Tab = {
   described?: Description;
   initialJobs?: number[];
 };
-export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description; question?: Question; job?: number; jobs?: "initial" | "all" };
+export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; dir: string; tabId?: number; at?: number; opened?: Opened; workspaceId?: string; described?: Description; question?: Question; job?: number; jobs?: "initial" | "all"; current?: boolean };
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string; openedAt?: number };
@@ -1527,11 +1527,13 @@ export class Workspace {
 
   private openSwitcher(): void {
     const candidates = this.switchEntries();
-    this.prompt = { kind: "switch", title: "Workspaces", detail: "most recent first", text: "", candidates, matches: rankSwitch("", candidates), marked: [], selected: 0 };
+    const matches = rankSwitch("", candidates);
+    this.prompt = { kind: "switch", title: "Workspaces", detail: "most recent first", text: "", candidates, matches, marked: [], selected: firstPickable(matches) };
   }
 
   switchEntries(): SwitchEntry[] {
     const current = this.tab;
+    const here: SwitchEntry = { kind: "tab", name: current.name, dir: current.cwd ?? this.host.cwd(current.layoutFocus) ?? "", tabId: current.id, at: current.focusedAt, opened: current.opened, workspaceId: current.workspaceId, current: true, ...(current.described ? { described: current.described } : {}) };
     const open = this.tabs
       .filter((tab) => tab !== current)
       .sort((a, b) => b.focusedAt - a.focusedAt)
@@ -1546,7 +1548,7 @@ export class Workspace {
     const projects = this.projects()
       .filter((project) => !names.has(project.name) && !kept.has(openedKey({ project })))
       .map((project): SwitchEntry => ({ kind: "project", name: project.name, dir: project.dir, opened: { project } }));
-    return [...open, ...closed, ...projects];
+    return [here, ...open, ...closed, ...projects];
   }
 
   private switchRecord(entry: SwitchEntry | undefined): WorkspaceRecord | undefined {
@@ -1878,8 +1880,9 @@ export class Workspace {
     }
     const matches = prompt.matches ?? [];
     if ((prompt.kind === "switch" || prompt.kind === "questions" || prompt.kind === "start-jobs") && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
-      const index = Number(key.sequence) - 1;
-      if (index >= matches.length) {
+      const pickable = matches.flatMap((entry, at) => (entry.current ? [] : [at]));
+      const index = pickable[Number(key.sequence) - 1];
+      if (index === undefined) {
         this.message = `There is no row ${key.sequence}`;
         return;
       }
@@ -1888,12 +1891,15 @@ export class Workspace {
     }
     if (key.name === "up" || key.name === "down" || (key.ctrl && (key.name === "p" || key.name === "n"))) {
       const up = key.name === "up" || key.name === "p";
-      if (matches.length > 0) prompt.selected = (prompt.selected + (up ? -1 : 1) + matches.length) % matches.length;
+      if (matches.some((entry) => !entry.current)) {
+        do prompt.selected = (prompt.selected + (up ? -1 : 1) + matches.length) % matches.length;
+        while (matches[prompt.selected]!.current);
+      }
       return;
     }
     if (prompt.marked && key.sequence === " ") {
       const selected = matches[prompt.selected];
-      if (selected && (selected.kind !== "tab" || selected.job !== undefined)) prompt.marked = toggleMark(prompt.marked, selected);
+      if (selected && !selected.current && (selected.kind !== "tab" || selected.job !== undefined)) prompt.marked = toggleMark(prompt.marked, selected);
       return;
     }
     if (key.name === "tab") {
@@ -1904,7 +1910,7 @@ export class Workspace {
     else return;
     if (prompt.candidates) {
       prompt.matches = rankSwitch(prompt.text, prompt.candidates);
-      prompt.selected = 0;
+      prompt.selected = firstPickable(prompt.matches);
     }
   }
 
@@ -1953,6 +1959,7 @@ export class Workspace {
       case "switch": {
         if (prompt.marked && prompt.marked.length > 0) return this.openMarked(prompt.marked, withJobs);
         const entry = looksLikePath(text) ? undefined : prompt.matches?.[prompt.selected];
+        if (entry?.current) return;
         if (entry?.kind === "tab") {
           const index = this.tabs.findIndex((tab) => tab.id === entry.tabId);
           if (index >= 0) this.active = index;
@@ -2002,15 +2009,20 @@ function toggleMark(marked: SwitchEntry[], entry: SwitchEntry): SwitchEntry[] {
 function rankSwitch(query: string, entries: SwitchEntry[]): SwitchEntry[] {
   const needle = query.trim().toLowerCase();
   if (needle === "") return entries.filter((entry) => entry.kind !== "project");
-  const sections = { tab: 0, closed: 1, project: 2 };
+  const sections = { tab: 1, closed: 2, project: 3 };
+  const section = (entry: SwitchEntry) => (entry.current ? 0 : sections[entry.kind]);
   const scored = entries.flatMap((entry, index) => {
     const texts = [entry.name, entry.described?.title, entry.described?.detail, basename(entry.dir)].filter((text): text is string => text !== undefined && text !== "");
     const scores = texts.flatMap((text) => fuzzyScore(needle, text.toLowerCase()) ?? []);
     return scores.length === 0 ? [] : [{ entry, score: Math.min(...scores), index }];
   });
   return scored
-    .sort((a, b) => sections[a.entry.kind] - sections[b.entry.kind] || a.score - b.score || a.entry.name.length - b.entry.name.length || a.index - b.index)
+    .sort((a, b) => section(a.entry) - section(b.entry) || a.score - b.score || a.entry.name.length - b.entry.name.length || a.index - b.index)
     .map(({ entry }) => entry);
+}
+
+function firstPickable(entries: SwitchEntry[]): number {
+  return Math.max(entries.findIndex((entry) => !entry.current), 0);
 }
 
 function sameEntry(a: PaletteEntry, b: PaletteEntry): boolean {

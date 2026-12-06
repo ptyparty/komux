@@ -452,7 +452,7 @@ describe("Workspace", () => {
     });
     const workspace = new Workspace(host, "/home", config);
     press(workspace, "ctrl+space", "w", "o");
-    expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual([]);
+    expect(workspace.prompt?.matches?.map((match) => `${match.name}${match.current ? " (current)" : ""}`)).toEqual(["Tab #1 (current)"]);
     type(workspace, "pen");
     expect(workspace.prompt?.matches?.map((match) => match.name)).toEqual(["penny", "penny-auth"]);
     press(workspace, "tab");
@@ -588,6 +588,7 @@ describe("Workspace", () => {
       const workspace = new Workspace(new FakeHost(), "/home", config);
       press(workspace, "ctrl+space", "w", "o");
       expect(workspace.prompt?.candidates?.map((candidate) => `${candidate.name} ${candidate.dir}`)).toEqual([
+        "logs /var/log",
         "dashboard /home/me/dashboard",
         "penny /elsewhere",
         "penny-auth /work/stories/penny-auth",
@@ -2126,7 +2127,8 @@ describe("tab switching", () => {
     press(workspace, "return");
     clock.now += 10;
     press(workspace, "ctrl+space", "space");
-    expect(workspace.prompt?.candidates?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab penny-auth", "tab Tab #1", "closed merlot"]);
+    expect(workspace.prompt?.candidates?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab penny", "tab penny-auth", "tab Tab #1", "closed merlot"]);
+    expect(workspace.prompt?.candidates?.[0]?.current).toBe(true);
     press(workspace, "return");
     expect(workspace.tab.name).toBe("penny-auth");
     press(workspace, "ctrl+space", "space");
@@ -2140,7 +2142,7 @@ describe("tab switching", () => {
     host.records = [{ id: "w1", title: "merlot #12", project: { name: "merlot", dir: "/work/acme/merlot" }, createdAt: 5, usedAt: 5 }];
     const workspace = new Workspace(host);
     press(workspace, "ctrl+space", "space");
-    expect(workspace.prompt?.candidates?.slice(0, 2).map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed merlot #12", "project penny"]);
+    expect(workspace.prompt?.candidates?.slice(0, 3).map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "closed merlot #12", "project penny"]);
   });
 
   test("a digit in the empty picker picks that row, and filters once there's text", () => {
@@ -2229,7 +2231,7 @@ describe("review fixes", () => {
     press(workspace, "return");
     workspace.active = 0;
     expect(host.records.map((record) => record.title).sort()).toEqual(["Tab #1", "api"]);
-    expect(workspace.switchEntries().map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab api", "project penny", "project penny-auth"]);
+    expect(workspace.switchEntries().map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "tab api", "project penny", "project penny-auth"]);
   });
 
   test("clicking the keys chip forgets a leader pressed while locked", () => {
@@ -2421,7 +2423,8 @@ describe("workspaces", () => {
     host.records = [{ id: "w", title: "penny", project: { name: "penny", dir: "/work/acme/penny" }, createdAt: 1, usedAt: 1 }];
     const workspace = new Workspace(host, "/home");
     press(workspace, "alt+u");
-    expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed penny"]);
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "closed penny"]);
+    expect(workspace.prompt?.selected).toBe(1);
     type(workspace, "pen");
     expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["closed penny", "project penny-auth"]);
   });
@@ -2671,6 +2674,26 @@ describe("replies waiting to be read", () => {
     press(workspace, "alt+q", "return");
     expect(workspace.tab).toBe(home);
     expect(host.peeked.at(-1)?.[2]).toBe("**Built it.**\nDetails follow.");
+  });
+});
+
+describe("the current workspace in the picker", () => {
+  test("sits at the top under its own heading, unnumbered and never selected; arrows and numbers skip it", () => {
+    const clock = { now: 0 };
+    const workspace = new Workspace(new FakeHost(), "/home", undefined, () => clock.now);
+    clock.now = 10;
+    workspace.openProject("merlot");
+    clock.now = 20;
+    workspace.openProject("penny");
+    press(workspace, "alt+u");
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.name}${entry.current ? " (current)" : ""}`)).toEqual(["penny (current)", "merlot", "Tab #1"]);
+    expect(workspace.prompt?.selected).toBe(1);
+    press(workspace, "up");
+    expect(workspace.prompt?.selected).toBe(2);
+    press(workspace, "down");
+    expect(workspace.prompt?.selected).toBe(1);
+    press(workspace, "2");
+    expect(workspace.tab.name).toBe("Tab #1");
   });
 });
 

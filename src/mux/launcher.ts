@@ -110,18 +110,21 @@ export class Launcher {
   }
 
   private matchLines(prompt: Prompt, shown: SwitchEntry[], width: number): Part[] {
-    const headings = { tab: undefined, closed: "not running", project: "new workspace" };
+    const group = (entry: SwitchEntry) => (entry.current ? "current" : entry.kind === "tab" ? "running" : entry.kind === "closed" ? "not running" : "new workspace");
+    const grouped = prompt.kind === "switch";
+    const all = prompt.matches ?? shown;
     return shown.flatMap((match, index) => {
-      const before = index > 0 ? shown[index - 1]!.kind : this.firstShown > 0 ? prompt.matches![this.firstShown - 1]!.kind : undefined;
-      const heading = match.kind !== before && (before !== undefined || match.kind !== "tab") ? headings[match.kind] : undefined;
       const absolute = this.firstShown + index;
+      const before = absolute > 0 ? group(all[absolute - 1]!) : undefined;
+      const heading = grouped && group(match) !== before && (before !== undefined || all.some((entry) => group(entry) !== group(match))) ? group(match) : undefined;
+      const pickable = all.slice(0, absolute).filter((entry) => !entry.current).length;
       return [
         ...(index > 0 ? ["\n"] : []),
         ...(heading ? [fg(theme.faint)(`  ─ ${heading} ${"─".repeat(Math.max(width - heading.length - 7, 0))}`), "\n"] : []),
         ...this.entryRow(match, width, {
           selected: absolute === prompt.selected,
           marked: prompt.marked?.some((mark) => mark.name === match.name) ?? false,
-          number: prompt.text === "" && absolute < 9 ? absolute + 1 : undefined,
+          number: prompt.text === "" && !match.current && pickable < 9 ? pickable + 1 : undefined,
         }),
       ];
     });

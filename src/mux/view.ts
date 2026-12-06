@@ -168,6 +168,7 @@ export class MuxView {
     const dir = entry.dir.startsWith(`${home}/`) ? `~${entry.dir.slice(home.length)}` : entry.dir;
     const known = [entry.described?.detail, this.actions.conversationTitle(entry.dir), entry.kind === "project" ? undefined : dir].filter((part): part is string => part !== undefined && part !== "");
     const detail = known.length > 0 ? known.join(" · ") : undefined;
+    if (entry.current) return { detail, aside: "you're here · Esc" };
     if (entry.kind === "tab") {
       const tab = this.workspace.tabs.find((candidate) => candidate.id === entry.tabId);
       const state = tab ? this.workspace.tabAttention(tab) : undefined;
