@@ -71,7 +71,7 @@ export class Launcher {
     const shown = path ? [] : this.showMatches(prompt, Math.max(Math.floor((Math.floor(this.renderer.height * 0.75) - fixedRows - 2) / 2), 3));
     const matches = prompt.matches;
     this.matches.visible = matches !== undefined;
-    const none = asking ? "No matching questions" : "No matching workspaces or projects";
+    const none = asking ? "Nothing matching is waiting" : "No matching workspaces or projects";
     const lines = path ? [fg(theme.accent)("+ "), fg(theme.text)(`new workspace at ${prompt.text.trim()}`)] : shown.length > 0 ? this.matchLines(prompt, shown, width) : [fg(theme.muted)(none)];
     if (matches) this.matches.content = styled(lines);
     this.marked.visible = marked.length > 0;

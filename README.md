@@ -108,7 +108,7 @@ Typing filters the workspaces by title, description and directory, and offers a 
 
 When komux starts with no `startup` tabs and you have workspaces from before, it opens the picker as "Pick up a workspace". Picking one goes there instead of the fresh tab, which is then forgotten; Esc keeps the fresh tab.
 
-**Questions.** When an agent is waiting on you anywhere, in any running workspace, the tray starts with `? N`: permission requests, plans, questions and komux forms that are still open, plus Claudes waiting for input. Alt q, or a click on the chip, lists them oldest first with the workspace each is in and how long it has waited. Enter goes to that workspace and puts the question on screen. Alt q and Alt u work while a question is showing.
+**Waiting for you.** The tray always starts with `? N`, the number of things agents are waiting on you for in every running workspace: permission requests, plans, questions and komux forms that are still open, Claudes waiting for input, and Claude replies you haven't read (brief and silent replies don't count). Alt q, or a click on the chip, lists them oldest first with the workspace each is in and how long it has waited. Enter goes to that workspace and puts the question or reply on screen. Alt q and Alt u work while a question is showing.
 
 Workspace mode, Ctrl Space w, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it (it stays in the picker), `r` renames it, `R` rebuilds it from its layout, `d` deletes it after a `y`, and `a` goes back to the last one.
 

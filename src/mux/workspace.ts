@@ -37,7 +37,7 @@ export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; di
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string; openedAt?: number };
-export type Question = { title: string; tabId: number; at: number; popup?: PaneId; pane?: PaneId };
+export type Question = { title: string; tabId: number; at: number; popup?: PaneId; pane?: PaneId; reply?: PaneId };
 
 export type JobState = "running" | "succeeded" | "failed";
 export type Job = { id: PaneId; tabId: number; name: string; command?: string[]; state: JobState; code?: number | null; started: number; finished?: number; seen: boolean; agent?: boolean; dock: boolean; layout?: boolean; startedBy?: PaneId };
@@ -908,7 +908,14 @@ export class Workspace {
       if (state !== "waiting" || asking.has(id) || !tab) return [];
       return [{ title: `${this.paneNames.get(id) ?? "Claude"} is waiting for you`, tabId: tab.id, at: this.waitingSince.get(id) ?? 0, pane: id }];
     });
-    return [...fromPopups, ...waiting].sort((a, b) => a.at - b.at);
+    const replied = [...this.replies].flatMap(([id, kept]): Question[] => {
+      const tab = this.tabOf(id);
+      const unread = kept.filter((reply) => reply.unread);
+      if (!tab || unread.length === 0 || asking.has(id)) return [];
+      const line = unread.at(-1)!.text.split("\n").map((text) => text.trim()).find((text) => text !== "") ?? "";
+      return [{ title: `${this.paneNames.get(id) ?? "Claude"} replied: ${line.replace(/[*`#>]/g, "").trim()}`, tabId: tab.id, at: unread.at(-1)!.at, reply: id }];
+    });
+    return [...fromPopups, ...waiting, ...replied].sort((a, b) => a.at - b.at);
   }
 
   openQuestions(): void {
@@ -918,10 +925,10 @@ export class Workspace {
       return [{ kind: "tab", name: question.title, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, at: question.at, workspaceId: tab.workspaceId, question, described: { title: question.title, detail: tab.described?.title ?? tab.name } }];
     });
     if (candidates.length === 0) {
-      this.message = "No questions waiting";
+      this.message = "Nothing is waiting for you";
       return;
     }
-    this.prompt = { kind: "questions", title: "Questions", detail: "oldest first", text: "", candidates, matches: candidates, selected: 0 };
+    this.prompt = { kind: "questions", title: "Waiting for you", detail: "oldest first", text: "", candidates, matches: candidates, selected: 0 };
   }
 
   goToQuestion(question: Question): void {
@@ -937,6 +944,7 @@ export class Workspace {
       this.host.redraw(shown!.id);
       return;
     }
+    if (question.reply !== undefined) return this.peekAt(question.reply);
     if (question.pane !== undefined) this.goToAgent({ index, id: question.pane });
   }
 

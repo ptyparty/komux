@@ -562,12 +562,10 @@ export class MuxView {
     let column = 0;
     this.trayRanges = [];
     const questions = this.workspace.questions().length;
-    if (questions > 0) {
-      const label = ` ? ${questions} `;
-      parts.push(bold(fg(theme.warning)(label)));
-      this.trayRanges.push({ start: 0, end: Bun.stringWidth(label), index: -1, questions: true });
-      column += Bun.stringWidth(label);
-    }
+    const asking = ` ? ${questions} `;
+    parts.push(questions > 0 ? bold(fg(theme.warning)(asking)) : fg(theme.muted)(asking));
+    this.trayRanges.push({ start: 0, end: Bun.stringWidth(asking), index: -1, questions: true });
+    column += Bun.stringWidth(asking);
     for (const job of this.workspace.tabJobs()) {
       const text = this.workspace.trayTexts.get(job.id);
       if (text === undefined || text === "") continue;

@@ -2563,7 +2563,7 @@ describe("questions", () => {
     const clock = { now: 0 };
     const workspace = new Workspace(new FakeHost(), "/home", undefined, () => clock.now);
     press(workspace, "alt+q");
-    expect(workspace.message).toBe("No questions waiting");
+    expect(workspace.message).toBe("Nothing is waiting for you");
     workspace.openPopup(workspace.reservePaneId(), "Allow Write?", workspace.focused);
     clock.now = 5000;
     expect(workspace.popup?.title).toBe("Allow Write?");
@@ -2650,6 +2650,27 @@ describe("reopening a workspace's jobs", () => {
     const saved = host.records.find((record) => record.id === workspace.tab.workspaceId)!.saved!;
     expect(saved.jobs).toEqual([{ name: "stack", command: ["sh", "-c", "scripts/up"], dock: false, cwd: `/work/${stack}` }]);
     expect(saved.initial).toEqual([]);
+  });
+});
+
+describe("replies waiting to be read", () => {
+  test("a Claude's unread full reply counts as waiting, and picking it shows the reply; a brief one doesn't count", () => {
+    const clock = { now: 0 };
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", undefined, () => clock.now);
+    const home = workspace.tab;
+    const claude = workspace.focused;
+    press(workspace, "ctrl+space", "w", "c");
+    const other = workspace.focused;
+    workspace.setAgentState(other, "working");
+    workspace.setAgentState(other, "done", "Kept it short.", "brief");
+    workspace.setAgentState(claude, "working");
+    clock.now = 50;
+    workspace.setAgentState(claude, "done", "**Built it.**\nDetails follow.");
+    expect(workspace.questions().map((question) => question.title)).toEqual(["Claude replied: Built it."]);
+    press(workspace, "alt+q", "return");
+    expect(workspace.tab).toBe(home);
+    expect(host.peeked.at(-1)?.[2]).toBe("**Built it.**\nDetails follow.");
   });
 });
 
