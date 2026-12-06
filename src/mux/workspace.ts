@@ -1270,6 +1270,29 @@ export class Workspace {
     return undefined;
   }
 
+  newClaudeWorkspace(target: string, prompt: string, options: { labels?: Record<string, string>; name?: string } = {}): string | undefined {
+    const project = resolveTarget(target.trim(), this.host.cwd(this.focused) ?? process.cwd(), this.projects());
+    if (!project) return `No project matches ${JSON.stringify(target.trim())}`;
+    const fresh = projectTab(this.config, project);
+    if ("error" in fresh) return fresh.error;
+    const layout: LayoutEntry = fresh.layout ?? { jobs: [], layout: {} };
+    const prompted = (command: string[]) => [...withoutConversation(command), "--prompt", prompt];
+    const mapPanes = (spec: LayoutSpec): LayoutSpec => {
+      if ("tabs" in spec) return { tabs: spec.tabs.map((pane) => (pane.command && runsClaude(pane.command) ? { ...pane, command: prompted(pane.command) } : pane)) };
+      if ("row" in spec) return { row: spec.row.map(mapPanes) };
+      if ("column" in spec) return { column: spec.column.map(mapPanes) };
+      return spec.command && runsClaude(spec.command) ? { ...spec, command: prompted(spec.command) } : spec;
+    };
+    const hasClaude = (spec: LayoutSpec): boolean =>
+      "tabs" in spec ? spec.tabs.some((pane) => pane.command !== undefined && runsClaude(pane.command)) : "row" in spec ? spec.row.some(hasClaude) : "column" in spec ? spec.column.some(hasClaude) : spec.command !== undefined && runsClaude(spec.command);
+    const jobs = layout.jobs.map((job) => (runsClaude(job.command) ? { ...job, command: prompted(job.command) } : job));
+    const claudeJob = jobs.some((job) => runsClaude(job.command)) || hasClaude(layout.layout) ? [] : [{ name: "claude", command: ["komux", "claude", "--prompt", prompt], dock: true }];
+    const labels = { ...layout.labels, ...options.labels };
+    const entry: LayoutEntry = { ...layout, jobs: [...jobs, ...claudeJob], layout: mapPanes(layout.layout), ...(Object.keys(labels).length > 0 ? { labels } : {}) };
+    this.openTab(project.dir, { name: options.name ?? fresh.name, layout: entry, opened: { project } });
+    return undefined;
+  }
+
   isOpen(workspaceId: string): boolean {
     return this.tabs.some((tab) => tab.workspaceId === workspaceId);
   }
@@ -2056,6 +2079,10 @@ export function runsClaude(command: string[]): boolean {
 }
 
 export function resumeClaude(command: string[], session: string): string[] {
+  return [...withoutConversation(command), "--resume", session];
+}
+
+function withoutConversation(command: string[]): string[] {
   const kept: string[] = [];
   for (let index = 0; index < command.length; index++) {
     const arg = command[index]!;
@@ -2067,5 +2094,5 @@ export function resumeClaude(command: string[], session: string): string[] {
     if (arg.startsWith("--prompt=") || arg.startsWith("--resume=")) continue;
     kept.push(arg);
   }
-  return [...kept, "--resume", session];
+  return kept;
 }

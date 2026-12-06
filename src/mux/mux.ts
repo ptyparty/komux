@@ -586,6 +586,15 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           refresh();
           return { ok: true, result: { tabId, tabDir: tabDirs.tabDir(tabId) } };
         }
+        case "claude.new": {
+          const { target, prompt, labels, name, focus } = request.params;
+          const before = workspace.tab.id;
+          const error = workspace.newClaudeWorkspace(target, prompt, { ...(labels ? { labels } : {}), ...(name ? { name } : {}) });
+          const opened = workspace.tab;
+          if (!error && !focus) workspace.focusTab(before);
+          refresh();
+          return error ? { ok: false, error } : { ok: true, result: { tabId: opened.id, tabDir: tabDirs.tabDir(opened.id), workspace: opened.workspaceId } };
+        }
         case "workspace.list":
           return {
             ok: true,

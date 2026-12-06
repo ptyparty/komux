@@ -353,6 +353,8 @@ Each tab in the event stream carries its workspace's id as `workspace`. A progra
 
 `project.open` takes `"focus": false` to open a workspace without going to it, as `komux project --no-focus` does, so a program can start one in the background.
 
+`claude.new` (and `komux claude new DIR --prompt TEXT`) opens a new workspace in a directory with its usual layout and a fresh Claude given the prompt, adding a docked Claude if the layout has none. It takes `labels`, such as `{"strand": "sc-1 › part"}` for ponpoko, `name`, and `"focus": false`. It always opens a new workspace, even where one is already open, so several Claudes can work in one directory.
+
 ## Images
 
 When the terminal komux is attached to supports kitty graphics, programs in panes can show images using kitty's Unicode placeholders, the same way they would inside tmux. In fish panes, `kitten icat shot.png` adds `--unicode-placeholder` for you; elsewhere, pass it yourself. The image scrolls and moves with the pane's text, and it shows in tabs and popups.

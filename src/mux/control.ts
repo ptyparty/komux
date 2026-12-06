@@ -59,6 +59,16 @@ export const controlRequest = z.discriminatedUnion("method", [
   z.object({ method: z.literal("pane.focus"), params: z.object({ paneId: z.number().int(), closing: z.number().int().optional(), onlyJob: z.boolean().optional() }) }),
   z.object({ method: z.literal("tab.focus"), params: z.object({ tabId: z.number().int() }) }),
   z.object({ method: z.literal("workspace.list"), params: z.object({}).default({}) }),
+  z.object({
+    method: z.literal("claude.new"),
+    params: z.object({
+      target: z.string().min(1).describe("The directory or project to work in"),
+      prompt: z.string().min(1).max(8000).describe("The new Claude's first message"),
+      labels: z.record(z.string(), z.string()).optional().describe("Labels for the new workspace, such as a strand for ponpoko"),
+      name: z.string().min(1).max(120).optional().describe("The workspace's name; defaults to its layout's"),
+      focus: z.boolean().default(true).describe("Go to the new workspace; false opens it and stays where you are"),
+    }),
+  }),
   z.object({ method: z.literal("workspace.open"), params: z.object({ id: z.string().min(1) }) }),
   z.object({
     method: z.literal("workspace.describe"),

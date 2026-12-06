@@ -31,6 +31,10 @@ Usage:
   komux pane open [--right|--below|--tab|--popup] [--name NAME] [--no-focus] [--width PCT] [--height PCT] -- COMMAND...
       From inside a session, open a pane running COMMAND beside this one, or over this tab with --popup.
       A popup closes when COMMAND succeeds; --width and --height size it. Prints the new pane's id.
+  komux claude new DIR --prompt TEXT [--label KEY=VALUE]... [--name NAME] [--no-focus]
+      From inside a session, open a new workspace in DIR with its usual layout and a fresh Claude
+      given TEXT as its first message. --label adds workspace labels, such as strand=PATH for
+      ponpoko. --no-focus opens it without going there.
   komux claude compose --from-stdin --label LABEL
       From inside a pane, open the message box for this tab's Claude with stdin attached as context.
       The label names the context in the box; on send, the context goes ahead of the message.
@@ -390,6 +394,22 @@ async function wakeCommand(): Promise<void> {
   process.exit(2);
 }
 
+async function newClaudeCommand(args: string[]): Promise<void> {
+  const { values, positionals } = parse(args, { prompt: { type: "string" }, label: { type: "string", multiple: true }, name: { type: "string" }, "no-focus": { type: "boolean" } });
+  const [target, ...extra] = positionals;
+  if (extra.length > 0) throw new UsageError(`unexpected ${extra[0]}`);
+  if (!target) throw new UsageError("missing the directory to work in");
+  if (!values.prompt) throw new UsageError("missing --prompt");
+  const socket = process.env.KOMUX_SOCKET;
+  if (!socket) throw new UsageError("komux claude new works from inside a komux session");
+  const labels = Object.fromEntries((values.label ?? []).map(layoutArg));
+  const params = { target, prompt: values.prompt, ...(Object.keys(labels).length > 0 ? { labels } : {}), ...(values.name ? { name: values.name } : {}), focus: !values["no-focus"] };
+  const response = await sendControl(socket, { method: "claude.new", params }).catch((error: Error) => {
+    throw new SessionError(error.message);
+  });
+  if (!response.ok) throw new SessionError(response.error);
+}
+
 async function projectCommand(args: string[]): Promise<void> {
   const { values, positionals } = parse(args, { repo: { type: "string" }, layout: { type: "string" }, arg: { type: "string", multiple: true }, "no-focus": { type: "boolean" } });
   const [target, ...extra] = positionals;
@@ -460,6 +480,7 @@ async function paneCommand(args: string[]): Promise<void> {
 
 async function claudeCommand(args: string[]): Promise<void> {
   const { runClaude, runCompose } = await import("./claude/run.ts");
+  if (args[0] === "new") return newClaudeCommand(args.slice(1));
   if (args[0] === "compose") {
     const { values } = parse(args.slice(1), {
       socket: { type: "string" },

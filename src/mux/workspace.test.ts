@@ -2697,3 +2697,30 @@ describe("the current workspace in the picker", () => {
   });
 });
 
+describe("a new Claude in its own workspace", () => {
+  const ide = configSchema.parse({
+    projects: { layout: "ide" },
+    layouts: { ide: { labels: { strand: "{project}" }, jobs: [{ name: "claude", command: ["komux", "claude", "--mode", "auto"], dock: true }, { name: "server", command: ["serve"] }], row: [{ command: ["remax"], focus: true }] } },
+  });
+
+  test("opens a fresh workspace with the directory's usual layout, giving its Claude the prompt and the labels", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", ide);
+    expect(workspace.newClaudeWorkspace("merlot", "Read plan.md, then bump the libs.", { labels: { strand: "sc-1 › libs bump" } })).toBeUndefined();
+    const first = workspace.tab.workspaceId;
+    expect(workspace.tab.labels).toEqual({ strand: "sc-1 › libs bump" });
+    expect(host.jobs.map(([, command]) => command)).toEqual([["komux", "claude", "--mode", "auto", "--prompt", "Read plan.md, then bump the libs."], ["serve"]]);
+    workspace.newClaudeWorkspace("merlot", "Another part.");
+    expect(workspace.tab.workspaceId).not.toBe(first);
+    expect(workspace.tabs).toHaveLength(3);
+  });
+
+  test("adds a docked Claude when the layout has none", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    workspace.newClaudeWorkspace("merlot", "Go.", { name: "part" });
+    expect(workspace.tab.name).toBe("part");
+    expect(host.jobs.map(([, command]) => command)).toEqual([["komux", "claude", "--prompt", "Go."]]);
+  });
+});
+
