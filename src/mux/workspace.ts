@@ -42,7 +42,7 @@ export type Question = { title: string; tabId: number; at: number; popup?: PaneI
 
 export type JobState = "running" | "succeeded" | "failed";
 export type Job = { id: PaneId; tabId: number; name: string; command?: string[]; state: JobState; code?: number | null; started: number; finished?: number; seen: boolean; agent?: boolean; dock: boolean; layout?: boolean; startedBy?: PaneId };
-export type Reply = { text: string; at: number; unread: boolean; toastUntil?: number };
+export type Reply = { text: string; at: number; unread: boolean; toastUntil?: number; session?: string };
 export type Note = { id: PaneId; text: string; until: number };
 export type Toast = { kind: "job"; job: Job; tab: Tab } | { kind: "reply"; id: PaneId; reply: Reply; tab: Tab; brief: boolean } | { kind: "note"; id: PaneId; note: Note; tab: Tab };
 export type ScriptState = {
@@ -146,6 +146,7 @@ export class Workspace {
   readonly agents = new Map<PaneId, AgentState>();
   private readonly waitingSince = new Map<PaneId, number>();
   readonly replies = new Map<PaneId, Reply[]>();
+  private readonly replySessions = new Map<PaneId, string>();
   private readonly beforeTurn = new Map<PaneId, AgentState | undefined>();
   private readonly quieted = new Set<PaneId>();
   readonly wakeups = new Map<PaneId, number>();
@@ -568,26 +569,38 @@ export class Workspace {
   }
 
   private keepReply(id: PaneId, reply: Reply): void {
-    const kept = [...(this.replies.get(id) ?? []), reply];
+    const session = this.replySessions.get(id);
+    this.setReplies(id, [...(this.replies.get(id) ?? []), { ...reply, ...(session ? { session } : {}) }]);
+    if (session) this.saveReplies(id, session);
+  }
+
+  private setReplies(id: PaneId, replies: Reply[]): void {
+    const kept = [...replies];
     while (kept.length > keptReplies) {
       const read = kept.findIndex((candidate) => !candidate.unread);
       kept.splice(read >= 0 ? read : 0, 1);
     }
     this.replies.delete(id);
     this.replies.set(id, kept);
-    this.saveReplies(id);
   }
 
-  private saveReplies(id: PaneId): void {
-    const session = this.host.paneSession(id);
-    const kept = this.replies.get(id);
-    if (session && kept) this.host.keepReplies(session, kept.map(({ text, at, unread }) => ({ text, at, ...(unread ? { unread } : {}) })));
+  private saveReplies(id: PaneId, session: string): void {
+    const kept = (this.replies.get(id) ?? []).filter((reply) => reply.session === session);
+    this.host.keepReplies(session, kept.map(({ text, at, unread }) => ({ text, at, ...(unread ? { unread } : {}) })));
   }
 
-  restoreReplies(id: PaneId, session: string): void {
-    if ((this.replies.get(id)?.length ?? 0) > 0) return;
-    const saved = this.host.savedReplies(session);
-    if (saved.length > 0) this.replies.set(id, saved.map(({ text, at, unread }) => ({ text, at, unread: unread ?? false })));
+  private saveAllReplies(id: PaneId): void {
+    for (const session of new Set((this.replies.get(id) ?? []).flatMap((reply) => (reply.session ? [reply.session] : [])))) this.saveReplies(id, session);
+  }
+
+  sessionStarted(id: PaneId, session: string): void {
+    if (this.replySessions.get(id) === session) return;
+    this.replySessions.set(id, session);
+    const kept = this.replies.get(id) ?? [];
+    const saved = this.host.savedReplies(session).filter((reply) => !kept.some((candidate) => candidate.session === session && candidate.at === reply.at && candidate.text === reply.text));
+    if (saved.length === 0) return;
+    const restored = saved.map(({ text, at, unread }): Reply => ({ text, at, unread: unread ?? false, session }));
+    this.setReplies(id, [...kept, ...restored].sort((a, b) => a.at - b.at));
   }
 
   latestReply(id: PaneId): Reply | undefined {
@@ -685,7 +698,7 @@ export class Workspace {
       reply.unread = false;
       reply.toastUntil = undefined;
     }
-    if (wasUnread) this.saveReplies(id);
+    if (wasUnread) this.saveAllReplies(id);
   }
 
   nextToastExpiry(): number | undefined {
@@ -1083,7 +1096,7 @@ export class Workspace {
     if (toast?.kind === "reply" && toast.brief) toast.reply.toastUntil = undefined;
     else if (toast?.kind === "reply") {
       for (const reply of this.replies.get(toast.id) ?? []) reply.unread = false;
-      this.saveReplies(toast.id);
+      this.saveAllReplies(toast.id);
     }
   }
 
@@ -1577,10 +1590,11 @@ export class Workspace {
     if (target !== undefined) Object.assign(tab, { layoutFocus: target, zoomed: false });
   }
 
-  private openSwitcher(): void {
+  private openSwitcher(text = "", keep?: string): void {
     const candidates = this.switchEntries();
-    const matches = rankSwitch("", candidates);
-    this.prompt = { kind: "switch", title: "Workspaces", detail: "most recent first", text: "", candidates, matches, marked: [], selected: firstPickable(matches) };
+    const matches = rankSwitch(text, candidates);
+    const kept = keep === undefined ? -1 : matches.findIndex((entry) => entry.workspaceId === keep);
+    this.prompt = { kind: "switch", title: "Workspaces", detail: "most recent first", text, candidates, matches, marked: [], selected: kept >= 0 ? kept : firstPickable(matches) };
   }
 
   switchEntries(): SwitchEntry[] {
@@ -1621,7 +1635,7 @@ export class Workspace {
     const title = record.described?.title ?? record.title;
     if (key.name === "x") {
       this.message = this.closeWorkspace(record.id, title);
-      this.openSwitcher();
+      this.openSwitcher(prompt.text, record.id);
       return true;
     }
     if (key.name === "a") {
@@ -1646,11 +1660,8 @@ export class Workspace {
     const index = this.tabs.findIndex((tab) => tab.workspaceId === id);
     if (index < 0) return `${title} isn't running`;
     if (this.tabs.length === 1) return "The only open workspace can't be closed";
-    const tab = this.tabs[index]!;
     const current = this.tab;
-    this.remember(tab);
-    this.destroyTabPanes(tab);
-    this.removeTab(index);
+    this.closeTab(index);
     const back = this.tabs.indexOf(current);
     if (back >= 0) this.active = back;
     return `Closed ${title}`;
@@ -1744,6 +1755,7 @@ export class Workspace {
     this.agents.delete(id);
     this.seeReply(id);
     this.replies.delete(id);
+    this.replySessions.delete(id);
     this.beforeTurn.delete(id);
     this.quieted.delete(id);
     this.wakeups.delete(id);
@@ -1859,10 +1871,6 @@ export class Workspace {
     const tab = this.tab;
     const withJobs = tab.layoutRuns.size > 0;
     for (const job of this.tabJobs(tab)) this.closeJob(job.id);
-    for (const popup of this.popups.filter((popup) => popup.tabId === tab.id)) {
-      this.host.destroy(popup.id);
-      this.popupExited(popup.id);
-    }
     this.destroyTabPanes(tab);
     tab.layoutRuns = new Map();
     const configured = tab.opened ? projectTab(this.config, tab.opened.project, tab.opened.args ?? {}) : undefined;
@@ -1918,14 +1926,18 @@ export class Workspace {
     if (this.active > index || this.active >= this.tabs.length) this.active = Math.max(this.active - 1, 0);
   }
 
-  private closeTab(): void {
-    const index = this.active;
-    this.remember(this.tab);
-    this.destroyTabPanes(this.tab);
+  private closeTab(index = this.active): void {
+    const tab = this.tabs[index]!;
+    this.remember(tab);
+    this.destroyTabPanes(tab);
     this.removeTab(index);
   }
 
   private destroyTabPanes(tab: Tab): void {
+    for (const popup of this.popups.filter((popup) => popup.tabId === tab.id)) {
+      this.host.destroy(popup.id);
+      this.popupExited(popup.id);
+    }
     for (const id of paneIds(tab.root)) {
       this.host.destroy(id);
       this.forgetPane(id);

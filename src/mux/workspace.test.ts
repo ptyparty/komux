@@ -1869,7 +1869,7 @@ describe("Workspace", () => {
     test("a Claude's replies are kept by its session, read or not, and come back to the pane that resumes it", () => {
       const { host, workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      host.sessions.set(agent, "s1");
+      workspace.sessionStarted(agent, "s1");
       workspace.setAgentState(agent, "done", "first");
       press(workspace, "ctrl+space", "w", "c");
       workspace.setAgentState(agent, "done", "second");
@@ -1877,21 +1877,36 @@ describe("Workspace", () => {
       const { host: after, workspace: restarted } = ide({ now: 9 });
       after.keptReplies = host.keptReplies;
       const resumed = restarted.focused;
-      after.sessions.set(resumed, "s1");
-      restarted.restoreReplies(resumed, "s1");
-      expect(restarted.replies.get(resumed)).toEqual([{ text: "first", at: 5, unread: false }, { text: "second", at: 5, unread: true }]);
+      restarted.sessionStarted(resumed, "s1");
+      expect(restarted.replies.get(resumed)).toEqual([{ text: "first", at: 5, unread: false, session: "s1" }, { text: "second", at: 5, unread: true, session: "s1" }]);
       expect(restarted.questions().map((question) => question.title)).toEqual(["Claude replied: second"]);
       restarted.seeReply(resumed);
       expect(after.keptReplies.get("s1")?.map((reply) => reply.unread)).toEqual([undefined, undefined]);
       restarted.setAgentState(resumed, "done", "third");
-      restarted.restoreReplies(resumed, "s1");
+      restarted.sessionStarted(resumed, "s1");
       expect(restarted.replies.get(resumed)?.map((reply) => reply.text)).toEqual(["first", "second", "third"]);
+    });
+
+    test("a pane that moves to another conversation keeps its replies on screen but saves each under its own conversation", () => {
+      const clock = { now: 5 };
+      const { host, workspace } = ide(clock);
+      const agent = workspace.focused;
+      workspace.sessionStarted(agent, "s1");
+      workspace.setAgentState(agent, "done", "before clear");
+      clock.now = 7;
+      workspace.sessionStarted(agent, "s2");
+      workspace.setAgentState(agent, "done", "after clear");
+      expect(host.keptReplies.get("s1")).toEqual([{ text: "before clear", at: 5 }]);
+      expect(host.keptReplies.get("s2")).toEqual([{ text: "after clear", at: 7 }]);
+      host.keptReplies.set("s3", [{ text: "from s3", at: 6 }]);
+      workspace.sessionStarted(agent, "s3");
+      expect(workspace.replies.get(agent)?.map((reply) => reply.text)).toEqual(["before clear", "from s3", "after clear"]);
     });
 
     test("a reply whose pane closes counts as dismissed, so it doesn't come back unread", () => {
       const { host, workspace } = ide({ now: 5 });
       const agent = workspace.focused;
-      host.sessions.set(agent, "s1");
+      workspace.sessionStarted(agent, "s1");
       press(workspace, "ctrl+space", "w", "c");
       workspace.setAgentState(agent, "done", "unseen");
       expect(host.keptReplies.get("s1")?.[0]?.unread).toBe(true);
@@ -2815,6 +2830,36 @@ describe("closing from the picker", () => {
     expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "closed merlot"]);
     press(workspace, "ctrl+x");
     expect(workspace.message).toBe("merlot isn't running");
+  });
+
+  test("Ctrl x keeps what you typed and the closed workspace picked", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    workspace.openProject("merlot");
+    workspace.openProject("malbec");
+    const merlot = workspace.tabs.find((tab) => tab.name === "merlot")!.workspaceId;
+    workspace.active = 0;
+    press(workspace, "alt+u", "m", "e", "r");
+    const picked = workspace.prompt!.matches!.findIndex((entry) => entry.workspaceId === merlot);
+    workspace.prompt!.selected = picked;
+    press(workspace, "ctrl+x");
+    expect(workspace.prompt?.text).toBe("mer");
+    expect(workspace.prompt?.matches?.[workspace.prompt.selected]?.workspaceId).toBe(merlot);
+    expect(workspace.isOpen(merlot)).toBe(false);
+  });
+
+  test("closing a workspace closes the popups on it", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    workspace.openProject("merlot");
+    const merlot = workspace.tab;
+    workspace.openPopup(900, "Deploy?", merlot.layoutFocus);
+    const popups = workspace.popups.filter((popup) => popup.tabId === merlot.id).map((popup) => popup.id);
+    expect(popups).toHaveLength(1);
+    workspace.active = 0;
+    press(workspace, "alt+u", "ctrl+x");
+    expect(workspace.popups.filter((popup) => popup.tabId === merlot.id)).toEqual([]);
+    expect(host.destroyed).toEqual(expect.arrayContaining(popups));
   });
 });
 

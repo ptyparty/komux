@@ -27,6 +27,24 @@ describe("the reply store", () => {
     expect(new ReplyStore(path).replies("s1")).toEqual([{ text: "unseen", at: 1, unread: true }]);
   });
 
+  test("two komux sessions saving at once keep each other's replies, and reading a conversation counts as using it", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "komux-replies-")), "replies.json");
+    const work = new ReplyStore(path, 60_000);
+    const personal = new ReplyStore(path, 60_000);
+    work.keep("s1", [{ text: "work", at: 1 }]);
+    work.flush();
+    personal.keep("s2", [{ text: "personal", at: 2 }]);
+    personal.flush();
+    const reopened = new ReplyStore(path, 60_000);
+    expect(reopened.replies("s1")).toEqual([{ text: "work", at: 1 }]);
+    expect(reopened.replies("s2")).toEqual([{ text: "personal", at: 2 }]);
+    for (let n = 0; n < 299; n += 1) reopened.keep(`other ${n}`, [{ text: "x", at: n }]);
+    reopened.replies("s1");
+    reopened.flush();
+    expect(new ReplyStore(path).replies("s1")).toEqual([{ text: "work", at: 1 }]);
+    expect(new ReplyStore(path).replies("s2")).toEqual([]);
+  });
+
   test("starts empty when the file is missing or unreadable", () => {
     const dir = mkdtempSync(join(tmpdir(), "komux-replies-"));
     expect(new ReplyStore(join(dir, "none.json")).replies("s1")).toEqual([]);

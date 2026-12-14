@@ -171,7 +171,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       if (paneSessions.get(id) === sessionId) paneSessions.delete(id);
     } else if (panes.has(id)) {
       paneSessions.set(id, sessionId);
-      workspace.restoreReplies(id, sessionId);
+      workspace.sessionStarted(id, sessionId);
     }
   };
 

@@ -24,29 +24,25 @@ export function loadReplies(path = repliesPath()): Map<string, SavedReply[]> {
 }
 
 export class ReplyStore {
-  private readonly sessions: Map<string, SavedReply[]>;
+  private readonly changed = new Map<string, SavedReply[]>();
   private timer: Timer | undefined;
   private closed = false;
 
   constructor(
     private readonly path = repliesPath(),
     private readonly delayMs = saveDelayMs,
-  ) {
-    this.sessions = loadReplies(path);
-  }
+  ) {}
 
   replies(session: string): SavedReply[] {
-    return this.sessions.get(session) ?? [];
+    const replies = this.changed.get(session) ?? loadReplies(this.path).get(session) ?? [];
+    if (replies.length > 0) this.keep(session, replies);
+    return replies;
   }
 
   keep(session: string, replies: SavedReply[]): void {
     if (this.closed) return;
-    this.sessions.delete(session);
-    this.sessions.set(session, replies);
-    for (const [oldest] of this.sessions) {
-      if (this.sessions.size <= keptSessions) break;
-      this.sessions.delete(oldest);
-    }
+    this.changed.delete(session);
+    this.changed.set(session, replies);
     this.timer ??= setTimeout(() => this.flush(), this.delayMs);
   }
 
@@ -56,13 +52,23 @@ export class ReplyStore {
   }
 
   flush(): void {
-    if (this.timer === undefined) return;
     clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.changed.size === 0) return;
+    const sessions = loadReplies(this.path);
+    for (const [session, replies] of this.changed) {
+      sessions.delete(session);
+      sessions.set(session, replies);
+    }
+    this.changed.clear();
+    for (const [oldest] of sessions) {
+      if (sessions.size <= keptSessions) break;
+      sessions.delete(oldest);
+    }
     const staging = `${this.path}.${process.pid}`;
     try {
       mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(staging, `${JSON.stringify(Object.fromEntries(this.sessions))}\n`);
+      writeFileSync(staging, `${JSON.stringify(Object.fromEntries(sessions))}\n`);
       renameSync(staging, this.path);
     } catch {
       return;
