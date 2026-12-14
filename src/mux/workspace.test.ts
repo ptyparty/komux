@@ -881,9 +881,11 @@ describe("Workspace", () => {
     press(workspace, "ctrl+space", "w", "c");
     const elsewhere = workspace.active;
     workspace.setAgentState(agent, "done", "Built it");
+    workspace.active = 0;
     press(workspace, "alt+p");
     workspace.openViewPopup(60, "peek", agent, undefined, host.peekKeys[0]);
     workspace.openViewPopup(61, "Notebook", agent);
+    workspace.active = 0;
     expect(press(workspace, "alt+p")).toEqual([true]);
     expect(host.peeked).toHaveLength(1);
     expect(workspace.popup?.id).toBe(60);
@@ -897,6 +899,7 @@ describe("Workspace", () => {
     workspace.openViewPopup(62, "peek", agent, undefined, host.peekKeys[1]);
     host.held.add(62);
     workspace.openViewPopup(63, "Notebook", agent);
+    workspace.active = 0;
     press(workspace, "alt+p");
     expect(host.destroyed).toEqual([60, 62]);
     expect(host.picked).toHaveLength(1);
@@ -1626,7 +1629,7 @@ describe("Workspace", () => {
       expect(workspace.popup).toMatchObject({ id: newest, kind: "job" });
     });
 
-    test("Alt p switches to the reply's tab, and Alt x dismisses the top toast", () => {
+    test("Alt p shows the newest unread reply in this workspace, and Alt x dismisses the top toast", () => {
       const clock = { now: 0 };
       const { host, workspace } = ide(clock);
       const merlot = workspace.tab;
@@ -1638,6 +1641,7 @@ describe("Workspace", () => {
       workspace.setAgentState(other, "done", "second");
       press(workspace, "alt+x");
       expect(workspace.toasts()).toMatchObject([{ kind: "reply", id: other }]);
+      workspace.active = workspace.tabs.indexOf(merlot);
       press(workspace, "alt+p");
       expect(workspace.tab).toBe(merlot);
       expect(host.peeked.map(([id]) => id)).toEqual([other]);
@@ -1813,6 +1817,7 @@ describe("Workspace", () => {
       clock.now = 10;
       workspace.setAgentState(first, "working");
       workspace.setAgentState(first, "done", "Build passed.", "brief");
+      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
       press(workspace, "alt+p");
       expect(host.picked).toEqual([]);
       expect(host.peeked.map(([id, , text]) => [id, text])).toEqual([[second, "newer question"]]);
@@ -1825,18 +1830,22 @@ describe("Workspace", () => {
       press(workspace, "ctrl+space", "w", "c");
       const elsewhere = workspace.active;
       workspace.setAgentState(agent, "done", "first");
+      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
       press(workspace, "alt+p");
       expect(host.peeked.map(([, , text]) => text)).toEqual(["first"]);
+      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
       press(workspace, "alt+p");
       expect(host.peeked.map(([, , text]) => text)).toEqual(["first", "first"]);
       clock.now = 120_000;
       workspace.active = elsewhere;
       workspace.setAgentState(agent, "done", "second");
+      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
       press(workspace, "alt+p");
       expect(host.peeked.map(([, , text]) => text)).toEqual(["first", "first", "second"]);
       workspace.active = elsewhere;
       workspace.setAgentState(agent, "done", "**third**\nmore");
       workspace.setAgentState(agent, "done", "fourth");
+      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
       press(workspace, "alt+p");
       expect(host.picked).toHaveLength(1);
       const [near, title, choices] = host.picked[0]!;
@@ -2736,6 +2745,19 @@ describe("a new Claude in its own workspace", () => {
     workspace.newClaudeWorkspace("merlot", "Go.", { name: "part" });
     expect(workspace.tab.name).toBe("part");
     expect(host.jobs.map(([, command]) => command)).toEqual([["komux", "claude", "--prompt", "Go."]]);
+  });
+});
+
+describe("Alt p", () => {
+  test("stays in this workspace, and points at Alt q when the unread replies are elsewhere", () => {
+    const workspace = new Workspace(new FakeHost(), "/home");
+    const agent = workspace.focused;
+    press(workspace, "ctrl+space", "w", "c");
+    const here = workspace.active;
+    workspace.setAgentState(agent, "done", "Built it");
+    press(workspace, "alt+p");
+    expect(workspace.active).toBe(here);
+    expect(workspace.message).toBe("No reply in this workspace; Alt q lists the others waiting");
   });
 });
 

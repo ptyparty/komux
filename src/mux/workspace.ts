@@ -1019,10 +1019,10 @@ export class Workspace {
     const agents = [...this.replies].filter(([id, kept]) => this.tabOf(id) && kept.length > 0).map(([id]) => id);
     const at = (id: PaneId) => this.latestReply(id)?.at ?? Number.NEGATIVE_INFINITY;
     const newest = (candidates: PaneId[]) => candidates.sort((a, b) => at(b) - at(a))[0];
-    const target =
-      agents.find((id) => id === this.focused) ?? newest(agents.filter((id) => this.hasUnread(id))) ?? newest(agents.filter((id) => this.tabOf(id) === this.tab));
+    const here = agents.filter((id) => this.tabOf(id) === this.tab);
+    const target = newest(here.filter((id) => this.hasUnread(id))) ?? here.find((id) => id === this.focused) ?? newest(here);
     if (target === undefined) {
-      this.message = "No agent reply to show";
+      this.message = agents.some((id) => this.hasUnread(id)) ? "No reply in this workspace; Alt q lists the others waiting" : "No agent reply to show";
       return;
     }
     this.peekAt(target);
