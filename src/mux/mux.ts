@@ -519,7 +519,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     events?.stop();
     workspace.snapshot();
     workspaceStore.flush();
-    replyStore.flush();
+    replyStore.close();
     clearTimeout(popupTimer);
     clearTimeout(leaderTimer);
     clearTimeout(toastTimer);

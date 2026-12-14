@@ -1742,6 +1742,7 @@ export class Workspace {
     }
     this.paneNames.delete(id);
     this.agents.delete(id);
+    this.seeReply(id);
     this.replies.delete(id);
     this.beforeTurn.delete(id);
     this.quieted.delete(id);

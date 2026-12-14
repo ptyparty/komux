@@ -17,6 +17,16 @@ describe("the reply store", () => {
     expect(reopened.replies("s300")).toEqual([{ text: "reply 300", at: 300 }]);
   });
 
+  test("saves nothing once closed, so panes torn down at shutdown don't change what was saved", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "komux-replies-")), "replies.json");
+    const store = new ReplyStore(path, 60_000);
+    store.keep("s1", [{ text: "unseen", at: 1, unread: true }]);
+    store.close();
+    store.keep("s1", [{ text: "unseen", at: 1 }]);
+    store.flush();
+    expect(new ReplyStore(path).replies("s1")).toEqual([{ text: "unseen", at: 1, unread: true }]);
+  });
+
   test("starts empty when the file is missing or unreadable", () => {
     const dir = mkdtempSync(join(tmpdir(), "komux-replies-"));
     expect(new ReplyStore(join(dir, "none.json")).replies("s1")).toEqual([]);

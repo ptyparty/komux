@@ -26,6 +26,7 @@ export function loadReplies(path = repliesPath()): Map<string, SavedReply[]> {
 export class ReplyStore {
   private readonly sessions: Map<string, SavedReply[]>;
   private timer: Timer | undefined;
+  private closed = false;
 
   constructor(
     private readonly path = repliesPath(),
@@ -39,6 +40,7 @@ export class ReplyStore {
   }
 
   keep(session: string, replies: SavedReply[]): void {
+    if (this.closed) return;
     this.sessions.delete(session);
     this.sessions.set(session, replies);
     for (const [oldest] of this.sessions) {
@@ -46,6 +48,11 @@ export class ReplyStore {
       this.sessions.delete(oldest);
     }
     this.timer ??= setTimeout(() => this.flush(), this.delayMs);
+  }
+
+  close(): void {
+    this.flush();
+    this.closed = true;
   }
 
   flush(): void {

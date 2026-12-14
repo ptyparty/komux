@@ -1888,6 +1888,17 @@ describe("Workspace", () => {
       expect(restarted.replies.get(resumed)?.map((reply) => reply.text)).toEqual(["first", "second", "third"]);
     });
 
+    test("a reply whose pane closes counts as dismissed, so it doesn't come back unread", () => {
+      const { host, workspace } = ide({ now: 5 });
+      const agent = workspace.focused;
+      host.sessions.set(agent, "s1");
+      press(workspace, "ctrl+space", "w", "c");
+      workspace.setAgentState(agent, "done", "unseen");
+      expect(host.keptReplies.get("s1")?.[0]?.unread).toBe(true);
+      workspace.paneExited(agent);
+      expect(host.keptReplies.get("s1")).toEqual([{ text: "unseen", at: 5 }]);
+    });
+
     test("an unread reply outlasts ten newer read ones", () => {
       const { workspace } = ide({ now: 5 });
       const agent = workspace.focused;
