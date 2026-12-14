@@ -10,6 +10,7 @@ import type { QuietToast, TurnMark } from "./control.ts";
 import { agentBadges, agentColors, badgeColor, commandBadges, commandColors, type Badge } from "./badges.ts";
 import { replyChoices, type ReplyChoice } from "./peek.ts";
 import { expandHome, findRepo, looksLikePath, resolveTarget, type Project } from "./projects.ts";
+import type { SavedReply } from "./reply-store.ts";
 
 export type Drawer = { id: PaneId; height: number; open: boolean; zoomed: boolean };
 export type Opened = { project: Project; args?: Record<string, string> };
@@ -114,6 +115,8 @@ export interface PaneHost {
   saveWorkspace(record: WorkspaceRecord): void;
   deleteWorkspace(id: string): void;
   paneSession(id: PaneId): string | undefined;
+  savedReplies(session: string): SavedReply[];
+  keepReplies(session: string, replies: SavedReply[]): void;
   openBinding(near: PaneId, binding: KeyBinding, key: string): void;
   redraw(id: PaneId): void;
 }
@@ -572,6 +575,14 @@ export class Workspace {
     }
     this.replies.delete(id);
     this.replies.set(id, kept);
+    const session = this.host.paneSession(id);
+    if (session) this.host.keepReplies(session, kept.map(({ text, at }) => ({ text, at })));
+  }
+
+  restoreReplies(id: PaneId, session: string): void {
+    if ((this.replies.get(id)?.length ?? 0) > 0) return;
+    const saved = this.host.savedReplies(session);
+    if (saved.length > 0) this.replies.set(id, saved.map((reply) => ({ ...reply, unread: false })));
   }
 
   latestReply(id: PaneId): Reply | undefined {

@@ -6,6 +6,7 @@ import type { Project } from "./projects.ts";
 import type { KeyBinding } from "./config.ts";
 import { draftKey, resumeClaude, runsClaude, Workspace, type InputKey, type PaneHost } from "./workspace.ts";
 import type { WorkspaceRecord } from "./workspace-store.ts";
+import type { SavedReply } from "./reply-store.ts";
 
 class FakeHost implements PaneHost {
   created: [number, string | undefined][] = [];
@@ -144,6 +145,13 @@ class FakeHost implements PaneHost {
   }
   paneSession(id: number): string | undefined {
     return this.sessions.get(id);
+  }
+  keptReplies = new Map<string, SavedReply[]>();
+  savedReplies(session: string): SavedReply[] {
+    return this.keptReplies.get(session) ?? [];
+  }
+  keepReplies(session: string, replies: SavedReply[]): void {
+    this.keptReplies.set(session, replies);
   }
   redrawn: number[] = [];
   redraw(id: number): void {
@@ -1856,6 +1864,25 @@ describe("Workspace", () => {
       for (let n = 0; n < 12; n += 1) workspace.setAgentState(agent, "done", `reply ${n}`);
       expect(workspace.replies.get(agent)).toHaveLength(10);
       expect(workspace.replies.get(agent)?.[0]?.text).toBe("reply 2");
+    });
+
+    test("a Claude's replies are kept by its session, and come back read to the pane that resumes it", () => {
+      const { host, workspace } = ide({ now: 5 });
+      const agent = workspace.focused;
+      host.sessions.set(agent, "s1");
+      workspace.setAgentState(agent, "done", "first");
+      workspace.setAgentState(agent, "done", "second");
+      expect(host.keptReplies.get("s1")).toEqual([{ text: "first", at: 5 }, { text: "second", at: 5 }]);
+      const { host: after, workspace: restarted } = ide({ now: 9 });
+      after.keptReplies = host.keptReplies;
+      const resumed = restarted.focused;
+      restarted.restoreReplies(resumed, "s1");
+      expect(restarted.replies.get(resumed)).toEqual([{ text: "first", at: 5, unread: false }, { text: "second", at: 5, unread: false }]);
+      press(restarted, "alt+p");
+      expect(after.picked[0]![2].map((choice) => choice.text)).toEqual(["second", "first"]);
+      restarted.setAgentState(resumed, "done", "third");
+      restarted.restoreReplies(resumed, "s1");
+      expect(restarted.replies.get(resumed)?.map((reply) => reply.text)).toEqual(["first", "second", "third"]);
     });
 
     test("an unread reply outlasts ten newer read ones", () => {

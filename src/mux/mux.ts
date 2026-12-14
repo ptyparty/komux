@@ -11,6 +11,7 @@ import { findProjects } from "./projects.ts";
 import { askContext, askKeys, contextSocketPath, noContext, type ContextRequest } from "./context.ts";
 import { ConversationTitles } from "./recent.ts";
 import { WorkspaceStore } from "./workspace-store.ts";
+import { ReplyStore } from "./reply-store.ts";
 import { paneIds, type PaneId } from "./layout.ts";
 import { selfCommand } from "../ask/hosts.ts";
 import { Pane, type CommandEvent } from "./pane.ts";
@@ -168,7 +169,10 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
   const trackSession = (id: PaneId, sessionId: string, ended: boolean) => {
     if (ended) {
       if (paneSessions.get(id) === sessionId) paneSessions.delete(id);
-    } else if (panes.has(id)) paneSessions.set(id, sessionId);
+    } else if (panes.has(id)) {
+      paneSessions.set(id, sessionId);
+      workspace.restoreReplies(id, sessionId);
+    }
   };
 
   const wakeClaude = (socket: string) => {
@@ -247,6 +251,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
 
   let pendingContext: ContextRequest | undefined;
   const workspaceStore = new WorkspaceStore();
+  const replyStore = new ReplyStore();
   const keyless = new Set<string>();
 
   const host: PaneHost = {
@@ -366,6 +371,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     workspaces: () => workspaceStore.list(),
     saveWorkspace: (record) => workspaceStore.save(record),
     deleteWorkspace: (id) => workspaceStore.delete(id),
+    savedReplies: (session) => replyStore.replies(session),
+    keepReplies: (session, replies) => replyStore.keep(session, replies),
     paneSession: (id) => paneSessions.get(id),
     openBinding: (near, binding, key) => {
       const size = binding.width === undefined && binding.height === undefined ? undefined : { width: binding.width ?? 80, height: binding.height ?? 80 };
@@ -512,6 +519,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     events?.stop();
     workspace.snapshot();
     workspaceStore.flush();
+    replyStore.flush();
     clearTimeout(popupTimer);
     clearTimeout(leaderTimer);
     clearTimeout(toastTimer);
