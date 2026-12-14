@@ -2761,3 +2761,19 @@ describe("Alt p", () => {
   });
 });
 
+describe("closing from the picker", () => {
+  test("Ctrl x closes the chosen workspace, keeps it listed as not running, and stays in the picker", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
+    workspace.openProject("merlot");
+    const merlot = workspace.tab.workspaceId;
+    workspace.active = 0;
+    const home = workspace.tab;
+    press(workspace, "alt+u", "ctrl+x");
+    expect([workspace.isOpen(merlot), workspace.tab, workspace.prompt?.kind, workspace.message]).toEqual([false, home, "switch", "Closed merlot"]);
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "closed merlot"]);
+    press(workspace, "ctrl+x");
+    expect(workspace.message).toBe("merlot isn't running");
+  });
+});
+

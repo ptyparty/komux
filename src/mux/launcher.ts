@@ -94,6 +94,7 @@ export class Launcher {
           ["Alt 1–9", "pick"],
           ["␣", "mark"],
           ["^a", "another"],
+          ["^x", "close"],
           ["^r", "rename"],
           ["^d", "delete"],
           ["Alt⏎", "no jobs"],

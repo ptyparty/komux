@@ -1589,7 +1589,7 @@ export class Workspace {
   }
 
   private switchAction(key: InputKey, prompt: Prompt): boolean {
-    if (!key.ctrl || !["a", "d", "r"].includes(key.name)) return false;
+    if (!key.ctrl || !["a", "d", "r", "x"].includes(key.name)) return false;
     const entry = prompt.matches?.[prompt.selected];
     const record = this.switchRecord(entry);
     if (!record) {
@@ -1597,6 +1597,11 @@ export class Workspace {
       return true;
     }
     const title = record.described?.title ?? record.title;
+    if (key.name === "x") {
+      this.message = this.closeWorkspace(record.id, title);
+      this.openSwitcher();
+      return true;
+    }
     if (key.name === "a") {
       this.prompt = undefined;
       this.message = this.newWorkspaceLike(record, !key.meta);
@@ -1613,6 +1618,20 @@ export class Workspace {
     if ("error" in fresh) return fresh.error;
     this.openTab(record.project.dir, { ...fresh, name: record.title, withJobs, opened: { project: record.project, ...(record.args ? { args: record.args } : {}) } });
     return undefined;
+  }
+
+  closeWorkspace(id: string, title: string): string {
+    const index = this.tabs.findIndex((tab) => tab.workspaceId === id);
+    if (index < 0) return `${title} isn't running`;
+    if (this.tabs.length === 1) return "The only open workspace can't be closed";
+    const tab = this.tabs[index]!;
+    const current = this.tab;
+    this.remember(tab);
+    this.destroyTabPanes(tab);
+    this.removeTab(index);
+    const back = this.tabs.indexOf(current);
+    if (back >= 0) this.active = back;
+    return `Closed ${title}`;
   }
 
   deleteWorkspace(id: string): string | undefined {
