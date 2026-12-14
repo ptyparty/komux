@@ -1656,6 +1656,22 @@ describe("Workspace", () => {
       expect(press(workspace, "alt+x")).toEqual([false]);
     });
 
+    test("Alt x hides a reply's toast but leaves it unread, so Alt q still lists it, until a newer reply toasts again", () => {
+      const clock = { now: 0 };
+      const { host, workspace } = ide(clock);
+      const agent = workspace.focused;
+      workspace.sessionStarted(agent, "s1");
+      press(workspace, "ctrl+space", "w", "c");
+      workspace.setAgentState(agent, "done", "first");
+      press(workspace, "alt+x");
+      expect(workspace.toasts()).toEqual([]);
+      expect(workspace.questions().map((question) => question.title)).toEqual(["Claude replied: first"]);
+      expect(host.keptReplies.get("s1")).toEqual([{ text: "first", at: 0, unread: true, dismissed: true }]);
+      clock.now = 10;
+      workspace.setAgentState(agent, "done", "second");
+      expect(workspace.toasts()).toMatchObject([{ kind: "reply", id: agent, reply: { text: "second" } }]);
+    });
+
     test("Alt a shows an agent's question where you are, then peeks at unread replies", () => {
       const { host, workspace } = ide({ now: 5 });
       const [first, second] = paneIds(workspace.tab.root) as [number, number];

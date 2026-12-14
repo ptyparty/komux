@@ -42,7 +42,7 @@ export type Question = { title: string; tabId: number; at: number; popup?: PaneI
 
 export type JobState = "running" | "succeeded" | "failed";
 export type Job = { id: PaneId; tabId: number; name: string; command?: string[]; state: JobState; code?: number | null; started: number; finished?: number; seen: boolean; agent?: boolean; dock: boolean; layout?: boolean; startedBy?: PaneId };
-export type Reply = { text: string; at: number; unread: boolean; toastUntil?: number; session?: string };
+export type Reply = { text: string; at: number; unread: boolean; dismissed?: boolean; toastUntil?: number; session?: string };
 export type Note = { id: PaneId; text: string; until: number };
 export type Toast = { kind: "job"; job: Job; tab: Tab } | { kind: "reply"; id: PaneId; reply: Reply; tab: Tab; brief: boolean } | { kind: "note"; id: PaneId; note: Note; tab: Tab };
 export type ScriptState = {
@@ -586,7 +586,7 @@ export class Workspace {
 
   private saveReplies(id: PaneId, session: string): void {
     const kept = (this.replies.get(id) ?? []).filter((reply) => reply.session === session);
-    this.host.keepReplies(session, kept.map(({ text, at, unread }) => ({ text, at, ...(unread ? { unread } : {}) })));
+    this.host.keepReplies(session, kept.map(({ text, at, unread, dismissed }) => ({ text, at, ...(unread ? { unread } : {}), ...(unread && dismissed ? { dismissed } : {}) })));
   }
 
   private saveAllReplies(id: PaneId): void {
@@ -599,7 +599,7 @@ export class Workspace {
     const kept = this.replies.get(id) ?? [];
     const saved = this.host.savedReplies(session).filter((reply) => !kept.some((candidate) => candidate.session === session && candidate.at === reply.at && candidate.text === reply.text));
     if (saved.length === 0) return;
-    const restored = saved.map(({ text, at, unread }): Reply => ({ text, at, unread: unread ?? false, session }));
+    const restored = saved.map(({ text, at, unread, dismissed }): Reply => ({ text, at, unread: unread ?? false, ...(dismissed ? { dismissed } : {}), session }));
     this.setReplies(id, [...kept, ...restored].sort((a, b) => a.at - b.at));
   }
 
@@ -647,7 +647,7 @@ export class Workspace {
     );
     const unread = agents.flatMap(({ id, kept, tab }): Toast[] => {
       const reply = kept.findLast((candidate) => candidate.unread);
-      return reply ? [{ kind: "reply", id, reply, tab, brief: false }] : [];
+      return reply && !reply.dismissed ? [{ kind: "reply", id, reply, tab, brief: false }] : [];
     });
     const notes = this.notes.flatMap((note): Toast[] => {
       const tab = this.ownerTab(note.id);
@@ -1095,7 +1095,7 @@ export class Workspace {
     if (toast?.kind === "note") this.notes = this.notes.filter((note) => note !== toast.note);
     if (toast?.kind === "reply" && toast.brief) toast.reply.toastUntil = undefined;
     else if (toast?.kind === "reply") {
-      for (const reply of this.replies.get(toast.id) ?? []) reply.unread = false;
+      for (const reply of this.replies.get(toast.id) ?? []) if (reply.unread) reply.dismissed = true;
       this.saveAllReplies(toast.id);
     }
   }
