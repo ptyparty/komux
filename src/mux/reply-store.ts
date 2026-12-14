@@ -3,12 +3,12 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { komuxStateDir } from "../claude/hooks-setup.ts";
 
-export type SavedReply = { text: string; at: number };
+export type SavedReply = { text: string; at: number; unread?: boolean };
 
 const keptSessions = 300;
 const saveDelayMs = 1000;
 
-const saved = z.record(z.string(), z.array(z.object({ text: z.string(), at: z.number() })));
+const saved = z.record(z.string(), z.array(z.object({ text: z.string(), at: z.number(), unread: z.boolean().optional() })));
 
 export function repliesPath(): string {
   return join(komuxStateDir(), "replies.json");

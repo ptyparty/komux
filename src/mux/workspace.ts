@@ -575,14 +575,19 @@ export class Workspace {
     }
     this.replies.delete(id);
     this.replies.set(id, kept);
+    this.saveReplies(id);
+  }
+
+  private saveReplies(id: PaneId): void {
     const session = this.host.paneSession(id);
-    if (session) this.host.keepReplies(session, kept.map(({ text, at }) => ({ text, at })));
+    const kept = this.replies.get(id);
+    if (session && kept) this.host.keepReplies(session, kept.map(({ text, at, unread }) => ({ text, at, ...(unread ? { unread } : {}) })));
   }
 
   restoreReplies(id: PaneId, session: string): void {
     if ((this.replies.get(id)?.length ?? 0) > 0) return;
     const saved = this.host.savedReplies(session);
-    if (saved.length > 0) this.replies.set(id, saved.map((reply) => ({ ...reply, unread: false })));
+    if (saved.length > 0) this.replies.set(id, saved.map(({ text, at, unread }) => ({ text, at, unread: unread ?? false })));
   }
 
   latestReply(id: PaneId): Reply | undefined {
@@ -674,10 +679,13 @@ export class Workspace {
   }
 
   seeReply(id: PaneId): void {
-    for (const reply of this.replies.get(id) ?? []) {
+    const kept = this.replies.get(id) ?? [];
+    const wasUnread = kept.some((reply) => reply.unread);
+    for (const reply of kept) {
       reply.unread = false;
       reply.toastUntil = undefined;
     }
+    if (wasUnread) this.saveReplies(id);
   }
 
   nextToastExpiry(): number | undefined {
@@ -1073,7 +1081,10 @@ export class Workspace {
     if (toast?.kind === "job") toast.job.seen = true;
     if (toast?.kind === "note") this.notes = this.notes.filter((note) => note !== toast.note);
     if (toast?.kind === "reply" && toast.brief) toast.reply.toastUntil = undefined;
-    else if (toast?.kind === "reply") for (const reply of this.replies.get(toast.id) ?? []) reply.unread = false;
+    else if (toast?.kind === "reply") {
+      for (const reply of this.replies.get(toast.id) ?? []) reply.unread = false;
+      this.saveReplies(toast.id);
+    }
   }
 
   private acknowledge(id: PaneId): void {

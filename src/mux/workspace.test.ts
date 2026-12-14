@@ -1866,20 +1866,23 @@ describe("Workspace", () => {
       expect(workspace.replies.get(agent)?.[0]?.text).toBe("reply 2");
     });
 
-    test("a Claude's replies are kept by its session, and come back read to the pane that resumes it", () => {
+    test("a Claude's replies are kept by its session, read or not, and come back to the pane that resumes it", () => {
       const { host, workspace } = ide({ now: 5 });
       const agent = workspace.focused;
       host.sessions.set(agent, "s1");
       workspace.setAgentState(agent, "done", "first");
+      press(workspace, "ctrl+space", "w", "c");
       workspace.setAgentState(agent, "done", "second");
-      expect(host.keptReplies.get("s1")).toEqual([{ text: "first", at: 5 }, { text: "second", at: 5 }]);
+      expect(host.keptReplies.get("s1")).toEqual([{ text: "first", at: 5 }, { text: "second", at: 5, unread: true }]);
       const { host: after, workspace: restarted } = ide({ now: 9 });
       after.keptReplies = host.keptReplies;
       const resumed = restarted.focused;
+      after.sessions.set(resumed, "s1");
       restarted.restoreReplies(resumed, "s1");
-      expect(restarted.replies.get(resumed)).toEqual([{ text: "first", at: 5, unread: false }, { text: "second", at: 5, unread: false }]);
-      press(restarted, "alt+p");
-      expect(after.picked[0]![2].map((choice) => choice.text)).toEqual(["second", "first"]);
+      expect(restarted.replies.get(resumed)).toEqual([{ text: "first", at: 5, unread: false }, { text: "second", at: 5, unread: true }]);
+      expect(restarted.questions().map((question) => question.title)).toEqual(["Claude replied: second"]);
+      restarted.seeReply(resumed);
+      expect(after.keptReplies.get("s1")?.map((reply) => reply.unread)).toEqual([undefined, undefined]);
       restarted.setAgentState(resumed, "done", "third");
       restarted.restoreReplies(resumed, "s1");
       expect(restarted.replies.get(resumed)?.map((reply) => reply.text)).toEqual(["first", "second", "third"]);
