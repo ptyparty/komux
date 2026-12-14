@@ -85,13 +85,13 @@ export class Launcher {
       : asking
       ? [
           ["⏎", "go"],
-          ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),
+          ["Alt 1–9", "pick"],
           ["Esc", "close"],
         ]
       : matches
       ? [
           ["⏎", marked.length > 0 ? `open ${marked.length}` : "go"],
-          ...(prompt.text === "" ? [["1–9", "pick"] as [string, string]] : []),
+          ["Alt 1–9", "pick"],
           ["␣", "mark"],
           ["^a", "another"],
           ["^r", "rename"],
@@ -124,7 +124,7 @@ export class Launcher {
         ...this.entryRow(match, width, {
           selected: absolute === prompt.selected,
           marked: prompt.marked?.some((mark) => mark.name === match.name) ?? false,
-          number: prompt.text === "" && !match.current && pickable < 9 ? pickable + 1 : undefined,
+          number: !match.current && pickable < 9 ? pickable + 1 : undefined,
         }),
       ];
     });

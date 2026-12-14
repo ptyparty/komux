@@ -2147,15 +2147,26 @@ describe("tab switching", () => {
     expect(workspace.prompt?.candidates?.slice(0, 3).map((entry) => `${entry.kind} ${entry.name}`)).toEqual(["tab Tab #1", "closed merlot #12", "project penny"]);
   });
 
-  test("a digit in the empty picker picks that row, and filters once there's text", () => {
+  test("digits search, so a story number finds its workspace, and Alt and a digit picks a row", () => {
     const workspace = new Workspace(new FakeHost());
     workspace.openProject("merlot");
     press(workspace, "ctrl+space", "space");
     type(workspace, "1");
+    expect([workspace.prompt?.text, workspace.active]).toEqual(["1", 1]);
+    press(workspace, "escape", "ctrl+space", "space", "alt+1");
     expect([workspace.prompt, workspace.active]).toEqual([undefined, 0]);
-    press(workspace, "ctrl+space", "space");
-    type(workspace, "m2");
-    expect(workspace.prompt?.text).toBe("m2");
+  });
+
+  test("typing a story number finds that story's workspace", () => {
+    const host = new FakeHost();
+    host.records = [
+      { id: "a", title: "sc-52739", project: { name: "sc-52739", dir: "/work/stories/sc-52739" }, createdAt: 2, usedAt: 2 },
+      { id: "b", title: "sc-52983", project: { name: "sc-52983", dir: "/work/stories/sc-52983" }, described: { title: "sc-52983 Name the owner" }, createdAt: 1, usedAt: 1 },
+    ];
+    const workspace = new Workspace(host, "/home");
+    press(workspace, "alt+u");
+    type(workspace, "52983");
+    expect(workspace.prompt?.matches?.filter((entry) => !entry.current).map((entry) => entry.workspaceId)).toEqual(["b"]);
   });
 });
 
@@ -2561,7 +2572,7 @@ describe("questions", () => {
     clock.now = 5000;
     press(workspace, "alt+q");
     expect(workspace.prompt?.matches?.map((entry) => `${entry.name} · ${entry.described?.detail}`)).toEqual(["Allow Bash? · Tab #1", "Deploy where? · Tab #1", "Claude is waiting for you · Tab #2"]);
-    press(workspace, "2");
+    press(workspace, "alt+2");
     expect(workspace.tab).toBe(home);
     expect(workspace.popup?.id).toBe(form);
   });
@@ -2696,7 +2707,7 @@ describe("the current workspace in the picker", () => {
     expect(workspace.prompt?.selected).toBe(2);
     press(workspace, "down");
     expect(workspace.prompt?.selected).toBe(1);
-    press(workspace, "2");
+    press(workspace, "alt+2");
     expect(workspace.tab.name).toBe("Tab #1");
   });
 });

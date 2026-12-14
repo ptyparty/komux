@@ -1903,11 +1903,11 @@ export class Workspace {
       return this.commitPrompt(prompt, !key.meta);
     }
     const matches = prompt.matches ?? [];
-    if ((prompt.kind === "switch" || prompt.kind === "questions" || prompt.kind === "start-jobs") && prompt.text === "" && !key.ctrl && !key.meta && /^[1-9]$/.test(key.sequence)) {
+    if ((prompt.kind === "switch" || prompt.kind === "questions" || prompt.kind === "start-jobs") && key.meta && !key.ctrl && /^[1-9]$/.test(key.name)) {
       const pickable = matches.flatMap((entry, at) => (entry.current ? [] : [at]));
-      const index = pickable[Number(key.sequence) - 1];
+      const index = pickable[Number(key.name) - 1];
       if (index === undefined) {
-        this.message = `There is no row ${key.sequence}`;
+        this.message = `There is no row ${key.name}`;
         return;
       }
       this.prompt = undefined;
