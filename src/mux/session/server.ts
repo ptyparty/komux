@@ -97,7 +97,10 @@ export async function runServer(name: string): Promise<void> {
         targetFps: 120,
         maxFps: 120,
         useMouse: true,
+        openConsoleOnError: false,
       });
+      process.on("uncaughtException", (failure) => writeLog(`komux: uncaught error: ${Bun.inspect(failure)}`));
+      process.on("unhandledRejection", (failure) => writeLog(`komux: unhandled rejection: ${Bun.inspect(failure)}`));
       const { config, error } = await loadConfig();
       if (error) writeLog(error);
       mux = createMux(renderer, {
