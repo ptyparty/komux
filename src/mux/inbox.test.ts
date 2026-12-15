@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterVerb, formAnswer, InboxFeed, parseInboxLine, type InboxItem } from "./inbox.ts";
 
 const item = (id: string, read = false): InboxItem => ({ id, title: id, at: 1, read, answerNeeded: false });
@@ -42,8 +45,7 @@ describe("the inbox feed", () => {
   });
 
   test("runs the handle command with the item, the verb and any text, and changes its own list at once", async () => {
-    const dir = `/tmp/claude.qxjit/inbox-test-${process.pid}`;
-    await Bun.$`mkdir -p ${dir}`;
+    const dir = mkdtempSync(join(tmpdir(), "komux-inbox-"));
     const out = `${dir}/handled`;
     const feed = new InboxFeed({ stream: ["sh", "-c", `echo '${JSON.stringify({ items: [item("a")] })}'; sleep 5`], handle: ["sh", "-c", `printf '%s|' "$@" > ${out}`, "handle"], open: ["true"] }, {}, () => {});
     feed.start();
@@ -54,6 +56,6 @@ describe("the inbox feed", () => {
     feed.stop();
     expect(await Bun.file(out).text()).toBe("a|done|--text|yes please|");
     expect(feed.open("a")).toBe(true);
-    await Bun.$`rm -rf ${dir}`;
+    rmSync(dir, { recursive: true, force: true });
   });
 });

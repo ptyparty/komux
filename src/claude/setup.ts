@@ -1,6 +1,6 @@
-import { existsSync, readdirSync } from "node:fs";
-import { basename, join } from "node:path";
-import { declinedPath, defaultHookCommand, hasKomuxHooks, installHooks, missingHooks, komuxStateDir, readSettings, removeHooks, settingsPaths, writeSettings, type Settings } from "./hooks-setup.ts";
+import { existsSync, lstatSync, readdirSync, readlinkSync, unlinkSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
+import { declinedPath, defaultHookCommand, hasKomuxHooks, installHooks, missingHooks, komuxStateDir, readSettings, removeHooks, settingsPaths, withoutWake, writeSettings, type Settings } from "./hooks-setup.ts";
 import { applyLink, backupPath, linkState, removeLink, type Link, type LinkState } from "./links.ts";
 import { claudeConfigDir } from "./sessions.ts";
 
@@ -18,7 +18,22 @@ export type SetupItem = {
 const repoRoot = join(import.meta.dir, "..", "..");
 
 export async function setupItems(configDir = claudeConfigDir(), root = repoRoot, hookCommand: () => string = defaultHookCommand): Promise<SetupItem[]> {
-  return [await hooksItem(configDir, hookCommand), ...links(configDir, root).map(linkItem)];
+  return [await hooksItem(configDir, hookCommand), ...links(configDir, root).map(linkItem), ...staleLinks(configDir, root)];
+}
+
+function staleLinks(configDir: string, root: string): SetupItem[] {
+  return [["skill", "skills"], ["rule", "rules"]].flatMap(([kind, folder]) => {
+    const dir = join(configDir, folder!);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).flatMap((file): SetupItem[] => {
+      const target = join(dir, file);
+      if (!lstatSync(target).isSymbolicLink()) return [];
+      const pointed = resolve(dir, readlinkSync(target));
+      if (!pointed.startsWith(join(root, folder!) + sep) || existsSync(pointed)) return [];
+      const unlink = async () => (unlinkSync(target), "removed");
+      return [{ id: `stale:${folder}/${file}`, label: `${kind} ${basename(file, ".md")}`, state: "outdated", detail: "komux no longer has it; setup removes the link", apply: unlink, remove: unlink }];
+    });
+  });
 }
 
 function links(configDir: string, root: string): (Link & { id: string; label: string })[] {
@@ -90,6 +105,7 @@ async function hooksItem(configDir: string, hookCommand: () => string): Promise<
     detail: state === "installed" ? "in settings.json" : missing.map((hook) => hook.label).join(" · "),
     apply: async () => {
       const backup = await writeSettings(paths.user, installHooks(settings, [local], hookCommand()));
+      if (withoutWake(local) !== local) await writeSettings(paths.local, withoutWake(local));
       return backup ? `added to settings.json, keeping the old file as ${backup}` : "added to settings.json";
     },
     remove: async () => {

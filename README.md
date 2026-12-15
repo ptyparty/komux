@@ -200,7 +200,7 @@ Closing a tab closes its jobs. A job's output is also written to `$KOMUX_TAB_DIR
 
 ## Scripts
 
-Agents can run small TypeScript programs that draw in komux: a panel with text, markdown, progress bars, lists, tables and buttons, a dock row, a chip beside the tray, and toasts. A script can also ask a `komux ask` form, read tab, pane and job names and states, and swap JSON messages with the agent that started it. That covers UI a single form can't, such as a checklist the agent ticks off as it works or a table you pick rows from.
+Agents can run small TypeScript programs that draw in komux: a panel with text, markdown, progress bars, lists, tables and buttons, a dock row, a chip beside the tray, and toasts. A script can also ask a form, as `komux schema` describes, read tab, pane and job names and states, and swap JSON messages with the agent that started it. That covers UI a single form can't, such as a checklist the agent ticks off as it works or a table you pick rows from.
 
 ```
 komux script run steps.ts --name migrate --show --input '{"steps":["schema","backfill"]}'

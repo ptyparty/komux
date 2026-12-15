@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setupItems } from "./setup.ts";
@@ -55,5 +55,20 @@ describe("komux setup", () => {
     const [hooks] = await setupItems(config, root, ours);
     expect(await hooks!.remove()).toContain("settings.local.json");
     expect(JSON.parse(readFileSync(join(config, "settings.local.json"), "utf8"))).toEqual({});
+  });
+
+  test("a link to a skill komux no longer has is offered for removal, and a wake hook in settings.local.json goes with the hooks", async () => {
+    mkdirSync(join(config, "skills"), { recursive: true });
+    symlinkSync(join(root, "skills", "komux-gone"), join(config, "skills", "komux-gone"));
+    const hook = { type: "command", command: ours() };
+    writeFileSync(join(config, "settings.local.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ ...hook, command: `${ours()} --wake` }] }] } }));
+    const items = await setupItems(config, root, ours);
+    const stale = items.find((item) => item.id === "stale:skills/komux-gone");
+    expect([stale?.label, stale?.state]).toEqual(["skill komux-gone", "outdated"]);
+    expect(items[0]!.detail).toContain("Stop (wake): remove");
+    for (const item of items) await item.apply();
+    expect(existsSync(join(config, "skills", "komux-gone"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(config, "settings.local.json"), "utf8"))).toEqual({});
+    expect((await setupItems(config, root, ours)).map((item) => item.state)).toEqual(["installed", "installed", "installed"]);
   });
 });

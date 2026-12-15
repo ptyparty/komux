@@ -1085,7 +1085,8 @@ export class Workspace {
   private inboxViewKey(verb: InboxVerb): void {
     const popup = this.popup;
     const pane = this.peekPane();
-    const item = pane === undefined ? undefined : this.inboxItemOf(pane);
+    const shown = popup?.key?.split(":").slice(2).join(":");
+    const item = pane === undefined ? undefined : (this.inbox?.find((candidate) => candidate.id === shown) ?? this.inboxItemOf(pane));
     if (!popup || !item) {
       this.message = "This reply isn't in the inbox";
       return;

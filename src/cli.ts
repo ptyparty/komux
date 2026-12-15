@@ -163,8 +163,12 @@ async function formCommand(args: string[]): Promise<void> {
   const result = await (await import("./form/show.ts")).showForm(await readSpec(source), async () => {});
   if (values.item === undefined) return print(result);
   const handled = formAnswer(result);
+  if (!handled) return;
   const socket = process.env.KOMUX_SOCKET;
-  if (handled && socket) await sendControl(socket, { method: "inbox.handle", params: { id: values.item, ...handled } }).catch(() => undefined);
+  const sent = socket ? await sendControl(socket, { method: "inbox.handle", params: { id: values.item, ...handled } }).catch((error: Error) => ({ ok: false as const, error: error.message })) : { ok: false as const, error: "this isn't running in komux" };
+  if (sent.ok) return;
+  console.error(`Your answer didn't reach the inbox: ${sent.error}. It's still open there; answer it again.`);
+  await Bun.sleep(4000);
 }
 
 function parse<T extends NonNullable<Parameters<typeof parseArgs>[0]>["options"]>(args: string[], options: T) {
@@ -327,6 +331,7 @@ async function hooksCommand(args: string[]): Promise<void> {
     return console.log("Run `komux hooks --install` to add them.");
   }
   const backup = await setup.writeSettings(path, setup.installHooks(settings, [local], setup.defaultHookCommand()));
+  if (setup.withoutWake(local) !== local) await setup.writeSettings(localPath, setup.withoutWake(local));
   console.log(`Installed ${missing.length} komux hooks in ${path}${backup ? `; the old file is at ${backup}` : ""}`);
 }
 

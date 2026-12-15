@@ -66,6 +66,7 @@ export class InboxFeed {
   items: InboxItem[] | undefined;
   private readonly children = new Set<Bun.Subprocess>();
   private stopped = false;
+  private handled = Promise.resolve();
 
   constructor(
     private readonly source: InboxSource,
@@ -84,7 +85,7 @@ export class InboxFeed {
 
   handle(id: string, verb: InboxVerb, text?: string): void {
     if (this.items) this.show(afterVerb(this.items, id, verb));
-    void this.run([...this.source.handle, id, verb, ...(text ? ["--text", text] : [])]);
+    this.handled = this.handled.then(() => this.run([...this.source.handle, id, verb, ...(text ? ["--text", text] : [])]));
   }
 
   open(id: string): boolean {

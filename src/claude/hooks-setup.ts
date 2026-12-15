@@ -99,7 +99,7 @@ export function missingHooks(sources: Settings[]): Problem[] {
   return [...missing, ...stale];
 }
 
-function withoutWake(settings: Settings): Settings {
+export function withoutWake(settings: Settings): Settings {
   const stop = settings.hooks?.Stop;
   if (!stop?.some((group) => group.hooks?.some((hook) => isKomuxHook(hook.command, true)))) return settings;
   const kept = stop.flatMap((group) => {
@@ -108,7 +108,9 @@ function withoutWake(settings: Settings): Settings {
     return left.length > 0 ? [{ ...group, hooks: left }] : [];
   });
   const { Stop: _, ...others } = settings.hooks!;
-  return { ...settings, hooks: kept.length > 0 ? { ...others, Stop: kept } : others };
+  const hooks = kept.length > 0 ? { ...others, Stop: kept } : others;
+  const { hooks: __, ...rest } = settings;
+  return Object.keys(hooks).length > 0 ? { ...rest, hooks } : rest;
 }
 
 export function installHooks(target: Settings, others: Settings[], fallbackCommand: string): Settings {

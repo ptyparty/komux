@@ -819,14 +819,16 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
             refresh();
             return { ok: false, error: "busy" };
           }
-          if (route === "socket") void deliver(socket!, text).catch(() => undefined);
+          const answered = () => {
+            if (!answering) return;
+            workspace.answeredInbox(answering, text);
+            refresh();
+          };
+          if (route === "socket") void deliver(socket!, text).then(answered, () => undefined);
           else {
             pane.type(bracketedPaste(text));
             setTimeout(() => pane.type("\r"), 100);
-          }
-          if (answering) {
-            workspace.answeredInbox(answering, text);
-            refresh();
+            answered();
           }
           return { ok: true };
         }

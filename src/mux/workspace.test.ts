@@ -2941,6 +2941,17 @@ describe("a plugin's inbox", () => {
     expect(workspace.inbox).toEqual([]);
   });
 
+  test("keys over an open reply act on the item it shows, not the Claude's newest", () => {
+    const { host, workspace } = withClaude();
+    workspace.setInbox([item({ id: "r1", session: "s1", text: "First." }), item({ id: "r2", at: 20, session: "s1", text: "Second." })]);
+    press(workspace, "alt+q", "return");
+    expect(host.peekKeys.at(-1)).toMatch(/:r1$/);
+    workspace.openViewPopup(70, "peek", workspace.focused, undefined, host.peekKeys.at(-1));
+    press(workspace, "alt+r");
+    expect(host.verbs.at(-1)).toEqual(["r1", "done", undefined]);
+    expect(workspace.inbox?.map((kept) => kept.id)).toEqual(["r2"]);
+  });
+
   test("a reply sent from the reply view answers its item", () => {
     const { host, workspace } = withClaude();
     workspace.setInbox([item({ id: "r1", session: "s1", answerNeeded: true })]);
