@@ -10,7 +10,7 @@ export type JobFacts = { id: PaneId; tabId: number; name: string; state: JobStat
 export type ToastFacts = { kind: "reply" | "job"; id: PaneId; tabId: number };
 export type World = { tabs: TabFacts[]; focus: { tabId: number; paneId: PaneId } | undefined; agents: AgentFacts[]; jobs: JobFacts[]; toasts: ToastFacts[] };
 
-export const streamFeatures = ["turns"];
+export const streamFeatures = ["turns", "turn-text"];
 
 export type StreamEvent =
   | ({ type: "snapshot"; features?: string[] } & World)
@@ -19,8 +19,8 @@ export type StreamEvent =
   | { type: "tab.closed"; tabId: number }
   | { type: "focus"; tabId: number; paneId: PaneId }
   | { type: "agent.state"; agent: AgentFacts }
-  | { type: "agent.prompt"; paneId: PaneId; tabId: number; sessionId?: string; by: PromptSource }
-  | { type: "agent.turn"; paneId: PaneId; tabId: number; sessionId?: string; toast: TurnToast }
+  | { type: "agent.prompt"; paneId: PaneId; tabId: number; sessionId?: string; by: PromptSource; text?: string }
+  | { type: "agent.turn"; paneId: PaneId; tabId: number; sessionId?: string; toast: TurnToast; reply?: string; answerNeeded?: boolean }
   | { type: "agent.gone"; paneId: PaneId; tabId: number }
   | { type: "job.started"; job: JobFacts }
   | { type: "job.finished"; job: JobFacts }
@@ -46,7 +46,7 @@ export function worldChanges(before: World, after: World): StreamEvent[] {
     const old = oldAgents.get(agent.paneId);
     const turns = turnChanges(old, agent);
     events.push(...turns.before);
-    if (!old || old.state !== agent.state || old.asking !== agent.asking || old.tabId !== agent.tabId || old.sessionId !== agent.sessionId || old.name !== agent.name || !sameBackground(old.background, agent.background)) events.push({ type: "agent.state", agent });
+    if (!old || old.state !== agent.state || old.asking !== agent.asking || old.tabId !== agent.tabId || old.sessionId !== agent.sessionId || old.name !== agent.name || !sameBackground(old.background, agent.background)) events.push({ type: "agent.state", agent: withoutText(agent) });
     events.push(...turns.after);
   }
   for (const agent of before.agents) if (!newAgents.has(agent.paneId)) events.push({ type: "agent.gone", paneId: agent.paneId, tabId: agent.tabId });
@@ -73,10 +73,22 @@ export function worldChanges(before: World, after: World): StreamEvent[] {
 
 function turnChanges(old: AgentFacts | undefined, agent: AgentFacts): { before: StreamEvent[]; after: StreamEvent[] } {
   const where = { paneId: agent.paneId, tabId: agent.tabId, ...(agent.sessionId ? { sessionId: agent.sessionId } : {}) };
-  const prompt: StreamEvent | undefined = agent.prompt && agent.prompt.n !== old?.prompt?.n ? { type: "agent.prompt", ...where, by: agent.prompt.by } : undefined;
-  const end: StreamEvent | undefined = agent.turnEnd && agent.turnEnd.n !== old?.turnEnd?.n ? { type: "agent.turn", ...where, toast: agent.turnEnd.toast } : undefined;
+  const prompt: StreamEvent | undefined =
+    agent.prompt && agent.prompt.n !== old?.prompt?.n ? { type: "agent.prompt", ...where, by: agent.prompt.by, ...(agent.prompt.text !== undefined ? { text: agent.prompt.text } : {}) } : undefined;
+  const end: StreamEvent | undefined =
+    agent.turnEnd && agent.turnEnd.n !== old?.turnEnd?.n
+      ? { type: "agent.turn", ...where, toast: agent.turnEnd.toast, ...(agent.turnEnd.reply !== undefined ? { reply: agent.turnEnd.reply } : {}), ...(agent.turnEnd.answerNeeded ? { answerNeeded: true } : {}) }
+      : undefined;
   if (prompt && end && agent.turnEnd!.n < agent.prompt!.n) return { before: [end, prompt], after: [] };
   return { before: prompt ? [prompt] : [], after: end ? [end] : [] };
+}
+
+function withoutText({ prompt, turnEnd, ...agent }: AgentFacts): AgentFacts {
+  return {
+    ...agent,
+    ...(prompt ? { prompt: { n: prompt.n, by: prompt.by, at: prompt.at } } : {}),
+    ...(turnEnd ? { turnEnd: { n: turnEnd.n, toast: turnEnd.toast, at: turnEnd.at } } : {}),
+  };
 }
 
 export class EventStream {
@@ -98,7 +110,7 @@ export class EventStream {
         open: (socket) => {
           if (this.subscribers.size === 0) this.world = this.current();
           this.subscribers.add(socket);
-          socket.write(this.line({ type: "snapshot", features: streamFeatures, ...this.world }));
+          socket.write(this.line({ type: "snapshot", features: streamFeatures, ...this.world, agents: this.world.agents.map(withoutText) }));
         },
         data: () => {},
         close: (socket) => void this.subscribers.delete(socket),

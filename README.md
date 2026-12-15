@@ -82,7 +82,9 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | Alt q | the questions waiting for you |
 | Alt o / e | previous / next pane |
 | Alt c, Alt C | message Claude, with what you're looking at |
-| Alt p, Alt j, Alt x | peek at a reply, hide or reopen a job or question, dismiss a toast |
+| Alt 1–9, Alt x | open the toast with that number, dismiss the top toast |
+| Alt g | in a reply you opened from its toast, go to its Claude |
+| Alt j | hide or reopen a job or question |
 | Alt d | the shell drawer |
 | Alt a | the next agent that needs you |
 
@@ -92,7 +94,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | a | the last workspace |
 | ← ↓ ↑ →, n, x, f | focus, new pane, close pane, zoom |
 | r, b | run a job, send this pane to the background |
-| c, C, v, g | message Claude, about this, peek at a reply, the next agent that needs you |
+| c, C, g | message Claude, about this, the next agent that needs you |
 | d | detach |
 | p, w, j, s, i | pane, workspace, jobs, session and tray modes |
 | l | lock |
@@ -179,7 +181,7 @@ A job is a command that runs out of sight in a tab, in a terminal of its own. Pr
 - **d** docks the job, or undocks it. Docked jobs sit in a strip at the bottom of the tab, one row each: the job's name, then its last line of output, or for an agent its state and the first line of its last reply. Docking doesn't depend on whether the job is shown. Click a row to open the job.
 - **s** starts the tab's layout jobs that aren't running, for example after opening a project without them or closing one.
 
-The mode row lists the tab's jobs that aren't docked, just left of the tray, each with its state, such as `⏳ make  💥 build`. Click one to open it. When the row is short of room, names get shorter, then the jobs collapse to counts like `⏳2 💥1`. While a job runs, its tab shows `⏳`. A job that succeeds shows a toast for five seconds. A job that fails keeps its toast and puts `💥` on its tab until you open or dismiss it; Alt a or a click on the toast opens it, and Alt x dismisses it. A finished job's popup takes Enter to re-run, p to move into the layout, x to close, and Esc to hide. While a job runs, keys go to it, so Ctrl+c stops it. **Alt j** hides the open job, running or not, and with no job open reopens the last one you opened in this tab. It never changes tabs. A job running an agent that Alt a opened for you hides by itself once you reply and the agent is back at work.
+The mode row lists the tab's jobs that aren't docked, just left of the tray, each with its state, such as `⏳ make  💥 build`. Click one to open it. When the row is short of room, names get shorter, then the jobs collapse to counts like `⏳2 💥1`. While a job runs, its tab shows `⏳`. A job that succeeds shows a toast for five seconds. A job that fails keeps its toast and puts `💥` on its tab until you open or dismiss it; Alt a, Alt and the toast's number, or a click on the toast opens it, and Alt x dismisses it. A finished job's popup takes Enter to re-run, p to move into the layout, x to close, and Esc to hide. While a job runs, keys go to it, so Ctrl+c stops it. **Alt j** hides the open job, running or not, and with no job open reopens the last one you opened in this tab. It never changes tabs. A job running an agent that Alt a opened for you hides by itself once you reply and the agent is back at work.
 
 `komux job run [--name NAME] [--wait] -- COMMAND...` runs a job in the tab of the pane it is called from. With `--wait` it prints the job's output, without colours, as it runs and exits with the job's exit code. That lets an agent run builds and tests that you can watch too, for example with this line in a `CLAUDE.md`:
 
@@ -330,7 +332,7 @@ Removing the line removes the plugin. Plugins can't use a key the config or anot
 
 ## Event stream
 
-Each session offers a stream of what it sees on `<session>.events.sock` in `$XDG_RUNTIME_DIR/komux/sessions/`: one JSON object per line, starting with a `snapshot` of the tabs with their directories and layout labels, Claude panes with their states, whether they have a question open and how many background agents and tasks they have running (`background: { agents, tasks }`, left out when none), jobs and the toasts waiting for you, then a line for each change (`tab.opened`, `agent.state`, `job.finished`, `toast.dismissed`, `focus` and others). Every line names its session and the komux server, which changes when komux restarts. Watch it with `socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/komux/sessions/main.events.sock`.
+Each session offers a stream of what it sees on `<session>.events.sock` in `$XDG_RUNTIME_DIR/komux/sessions/`: one JSON object per line, starting with a `snapshot` of the tabs with their directories and layout labels, Claude panes with their states, whether they have a question open and how many background agents and tasks they have running (`background: { agents, tasks }`, left out when none), jobs and the toasts waiting for you, then a line for each change (`tab.opened`, `agent.state`, `job.finished`, `toast.dismissed`, `focus` and others). `agent.prompt` carries the prompt's `text`, and `agent.turn` carries the turn's final `reply`, without its marker line, and `answerNeeded: true` when it ended with `**KOMUX: ANSWER NEEDED**`. Both are cut to 8000 characters. Every line names its session and the komux server, which changes when komux restarts. Watch it with `socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/komux/sessions/main.events.sock`.
 
 ## Tab badges
 
@@ -378,10 +380,10 @@ With the hooks in place:
 
 - **Badges:** pane titles and tabs show `🧠` working, `!` needs you, and `🚀` done. In the dock and the mode row, an agent with nothing to report shows `💤`.
 - **Long commands:** in a fish pane, a command that runs a second or more shows `⏳` while it runs, then `🎉` or `💥` when it finishes. These sit beside an agent's badge, so a tab can show both. List programs that should never get these badges, such as editors and agents, in the config's `untrackedCommands`.
-- **Alt+a** jumps to the next agent that needs you, then to finished ones. Typing in a finished pane clears its `🚀`.
+- **Alt+a** jumps to the next agent that needs you, then to failed jobs, then to finished agents. Typing in a finished pane clears its `🚀`.
 - **Notifications:** an agent that needs you or finishes in a pane you are not looking at sends a terminal notification.
-- **Replies:** when an agent finishes in a pane you are not looking at, its last reply waits for you. Its tab shows `💬` and a toast shows the reply's first line until you look at the pane. komux keeps each agent's last ten replies. **Alt p** opens a reply from a Claude in this workspace as rendered markdown in a popup, and never takes you elsewhere: the newest unread one, or else the focused Claude's, or else the newest. Replies waiting in other workspaces are in **Alt q**. When the agent has more than one unread reply, or none unread and several kept, Alt p lists them newest first, with `new` on unread ones; Enter opens one, and Esc from a reply goes back to the list. Pick **Go to it** there to jump to the agent's pane or job. **Alt x** dismisses the top toast, a reply or a job, without opening it; with no toast up, Alt x goes to the program in the pane as usual.
-- **Quiet replies:** an agent can end a reply with a line that says how loudly it should arrive. `**KOMUX: BRIEF TOAST**` shows the reply's toast for five seconds, like a finished job, without marking the tab. `**KOMUX: NO TOAST**` makes no toast and leaves the tab as it was before the turn, for turns such as a background job event that needed nothing from you. Neither replaces the reply you haven't read yet, and no-toast replies aren't kept for Alt p.
+- **Replies:** when an agent finishes in a pane you are not looking at, its last reply waits for you. Its tab shows `💬` and a toast shows the reply's first line until you look at the pane. komux keeps each agent's last ten replies. **Toasts are numbered** from the top, and **Alt and a toast's number** opens it: a reply opens as rendered markdown in a popup over the workspace you're in, without taking you elsewhere, and a job or a script's note opens as a click on it does. When the agent has more than one unread reply, the popup lists its replies newest first, with `new` on unread ones; Enter opens one, and Esc from a reply goes back to the list. **Alt g** in that popup closes it and goes to the agent's pane or job. Replies whose toasts you've dismissed are in **Alt q**. **Alt x** dismisses the top toast, a reply or a job, without opening it. With no toast up, Alt x and Alt and a number go to the program in the pane as usual.
+- **Quiet replies:** an agent can end a reply with a line that says how loudly it should arrive. `**KOMUX: BRIEF TOAST**` shows the reply's toast for five seconds, like a finished job, without marking the tab. `**KOMUX: NO TOAST**` makes no toast and leaves the tab as it was before the turn, for turns such as a background job event that needed nothing from you. Neither replaces the reply you haven't read yet, and no-toast replies aren't kept. `**KOMUX: ANSWER NEEDED**` toasts as usual and tells the event stream the reply asks you something. komux leaves the marker line out of the reply it shows and keeps.
 - **Wakeups:** when a background job wakes an agent for a turn you didn't start, its tab and badge stay as they were, and the dock row adds `· handling a job event`. A reply from that turn still toasts unless it is marked quiet, and a permission request still shows `!`.
 - **Permission popups:** a permission request opens a popup in the agent's tab with Allow once, Always allow and Deny. Esc means later: it hides the popup and leaves the request pending, like Alt j, so the tab keeps its `?` badge and Alt j or Alt a brings it back. Deny is the way to say no. Ctrl+c hands the question back to Claude's own prompt.
 - **Plan review:** when Claude finishes planning, the plan opens as rendered markdown in a popup. Approve in auto mode, approve and auto-accept edits, approve and review each edit, or keep planning with a note for Claude. Esc hides the plan until Alt j or Alt a brings it back; Ctrl+c dismisses it and stops Claude.

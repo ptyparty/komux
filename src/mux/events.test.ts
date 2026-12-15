@@ -81,6 +81,20 @@ describe("worldChanges", () => {
     expect(worldChanges(woke, next).map((event) => event.type)).toEqual(["agent.turn", "agent.prompt", "agent.state"]);
   });
 
+  test("carries the prompt's text and the reply on the turn's events, but not on the agent's state", () => {
+    const idle: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done" }] };
+    const prompted: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "working", prompt: { n: 1, by: "you", at: 5, text: "Which colour?" } }] };
+    const ended: World = { ...world, agents: [{ paneId: 2, tabId: 1, state: "done", prompt: { n: 1, by: "you", at: 5, text: "Which colour?" }, turnEnd: { n: 2, toast: "full", at: 6, reply: "Red or blue?", answerNeeded: true } }] };
+    expect(worldChanges(idle, prompted)).toEqual([
+      { type: "agent.prompt", paneId: 2, tabId: 1, by: "you", text: "Which colour?" },
+      { type: "agent.state", agent: { paneId: 2, tabId: 1, state: "working", prompt: { n: 1, by: "you", at: 5 } } },
+    ]);
+    expect(worldChanges(prompted, ended)).toEqual([
+      { type: "agent.state", agent: { paneId: 2, tabId: 1, state: "done", prompt: { n: 1, by: "you", at: 5 }, turnEnd: { n: 2, toast: "full", at: 6 } } },
+      { type: "agent.turn", paneId: 2, tabId: 1, toast: "full", reply: "Red or blue?", answerNeeded: true },
+    ]);
+  });
+
   test("reports nothing when nothing changed", () => {
     expect(worldChanges(world, structuredClone(world))).toEqual([]);
   });
@@ -109,7 +123,7 @@ describe("EventStream", () => {
     stream.sync();
     await waitFor(() => lines.length === 2);
     expect(lines).toEqual([
-      { session: "main", server: "s1", at: 42, type: "snapshot", features: ["turns"], ...world },
+      { session: "main", server: "s1", at: 42, type: "snapshot", features: ["turns", "turn-text"], ...world },
       { session: "main", server: "s1", at: 42, type: "tab.changed", tab: { ...tab, name: "renamed" } },
     ]);
     socket.end();

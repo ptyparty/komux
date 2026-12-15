@@ -14,19 +14,26 @@ export type HookInput = { hook_event_name?: string; message?: string; notificati
 type AgentStateRequest = Extract<ControlRequest, { method: "agent.state" }>;
 type AgentStateName = AgentStateRequest["params"]["state"];
 
-type StateUpdate = { state: AgentStateName; detail?: string; reply?: string; toast?: QuietToast; sessionId?: string; wakeup?: boolean; turn?: TurnMark; background?: Background };
+type StateUpdate = { state: AgentStateName; detail?: string; reply?: string; toast?: QuietToast; answerNeeded?: boolean; prompt?: string; sessionId?: string; wakeup?: boolean; turn?: TurnMark; background?: Background };
 
 const maxReply = 8000;
 
 export function stateForEvent(input: HookInput): StateUpdate | undefined {
   switch (input.hook_event_name) {
     case "UserPromptSubmit":
-      return { state: "working", ...(isWakeup(input.prompt) ? { wakeup: true } : {}), turn: "prompt" };
+      return { state: "working", ...(isWakeup(input.prompt) ? { wakeup: true } : {}), turn: "prompt", ...(typeof input.prompt === "string" && input.prompt.trim() ? { prompt: input.prompt.slice(0, maxReply) } : {}) };
     case "Stop": {
       const message = typeof input.last_assistant_message === "string" && input.last_assistant_message.trim() ? input.last_assistant_message : undefined;
-      const toast = message === undefined ? undefined : replyToast(message);
+      const { text, marker } = message === undefined ? { text: undefined, marker: undefined } : replyMarker(message);
       const background = countBackground(input.background_tasks);
-      return { state: "done", reply: message?.slice(0, maxReply), turn: "end", ...(toast ? { toast } : {}), ...(background ? { background } : {}) };
+      return {
+        state: "done",
+        reply: text?.trim() ? text.slice(0, maxReply) : undefined,
+        turn: "end",
+        ...(marker === "none" || marker === "brief" ? { toast: marker } : {}),
+        ...(marker === "answer" ? { answerNeeded: true } : {}),
+        ...(background ? { background } : {}),
+      };
     }
     case "SessionEnd":
       return { state: "clear" };
@@ -45,11 +52,18 @@ export function isWakeup(prompt: unknown): boolean {
   return typeof prompt === "string" && prompt.trimStart().startsWith("<task-notification>");
 }
 
-export function replyToast(reply: string): QuietToast | undefined {
-  const last = reply.trimEnd().split("\n").at(-1)?.trim().replace(/^\*\*(.*)\*\*$/, "$1").trim().toUpperCase();
-  if (last === "KOMUX: NO TOAST") return "none";
-  if (last === "KOMUX: BRIEF TOAST") return "brief";
-  return undefined;
+export type ReplyMarker = QuietToast | "answer";
+
+const replyMarkers = new Map<string, ReplyMarker>([
+  ["KOMUX: NO TOAST", "none"],
+  ["KOMUX: BRIEF TOAST", "brief"],
+  ["KOMUX: ANSWER NEEDED", "answer"],
+]);
+
+export function replyMarker(reply: string): { text: string; marker?: ReplyMarker } {
+  const lines = reply.trimEnd().split("\n");
+  const marker = replyMarkers.get(lines.at(-1)!.trim().replace(/^\*\*(.*)\*\*$/, "$1").trim().toUpperCase());
+  return marker ? { text: lines.slice(0, -1).join("\n").trimEnd(), marker } : { text: reply };
 }
 
 const needsYou = new Set(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]);
@@ -426,9 +440,9 @@ async function reportSession(pane: AskOwner, sessionId: string): Promise<void> {
 }
 
 export async function reportState(pane: AskOwner, state: AgentStateName, update: Omit<StateUpdate, "state"> = {}): Promise<void> {
-  const { detail, sessionId, reply, toast, wakeup, turn, background } = update;
+  const { detail, sessionId, reply, toast, answerNeeded, prompt, wakeup, turn, background } = update;
   try {
-    await sendControl(pane.socket, { method: "agent.state", params: { paneId: pane.paneId, state, detail, sessionId, reply, toast, wakeup, turn, background } }, 1000);
+    await sendControl(pane.socket, { method: "agent.state", params: { paneId: pane.paneId, state, detail, sessionId, reply, toast, answerNeeded, prompt, wakeup, turn, background } }, 1000);
   } catch (error) {
     if (!(error instanceof ControlError)) throw error;
   }

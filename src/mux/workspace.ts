@@ -3,7 +3,7 @@ import { addToFirstTabs, inPaneTabs, selectPaneTab, leaf, neighbor, paneIds, pan
 import { hasBackground, sameBackground, type Background } from "./background.ts";
 import { defaultConfig, namedTabs, planLayout, projectTab, type Config, type DrawerSpec, type JobSpec, type KeyBinding, type KeyMode, type LayoutEntry, type LayoutSpec, type PaneSpec } from "./config.ts";
 import { newWorkspaceId, type Description, type SavedTab, type WorkspaceRecord } from "./workspace-store.ts";
-import { keyName, leaderKey, lookup, showKey, type Binding, type Command, type Key, type Mode } from "./keymap.ts";
+import { keyName, leaderKey, lookup, showKey, toastNumbers, type Binding, type Command, type Key, type Mode } from "./keymap.ts";
 import type { AppKeys } from "./context.ts";
 import { fuzzyScore, paletteEntries, rankEntries, type Palette, type PaletteEntry } from "./palette.ts";
 import type { QuietToast, TurnMark } from "./control.ts";
@@ -56,7 +56,8 @@ export const agentStates = ["working", "waiting", "done", "failed"] as const;
 export type AgentState = (typeof agentStates)[number];
 export type PromptSource = "you" | "task" | "sent";
 export type TurnToast = "full" | "brief" | "none";
-export type AgentTurn = { prompt?: { n: number; by: PromptSource; at: number }; end?: { n: number; toast: TurnToast; at: number } };
+export type AgentTurn = { prompt?: { n: number; by: PromptSource; at: number; text?: string }; end?: { n: number; toast: TurnToast; at: number; reply?: string; answerNeeded?: boolean } };
+export type TurnText = { reply?: string; toast?: QuietToast; prompt?: string; answerNeeded?: boolean };
 
 export type CommandState = "running" | "succeeded" | "failed";
 
@@ -95,8 +96,8 @@ export interface PaneHost {
   shellCommand(text: string): string[];
   composeClaude(near: PaneId, candidates: PaneId[], context?: ComposeContext[]): string | undefined;
   contextClaude(near: PaneId, candidates: PaneId[]): string | undefined;
-  peekReply(near: PaneId, title: string, text: string, key: string): void;
-  pickReply(near: PaneId, title: string, choices: ReplyChoice[], key: string): void;
+  peekReply(near: PaneId, title: string, text: string, key: string, over: PaneId): void;
+  pickReply(near: PaneId, title: string, choices: ReplyChoice[], key: string, over: PaneId): void;
   tabClosed(tabId: number): void;
   projects(): Project[];
   destroy(id: PaneId): void;
@@ -123,7 +124,7 @@ export interface PaneHost {
 
 export type InputKey = Key & { sequence: string };
 
-const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+p", "alt+c", "alt+j", "alt+u", "alt+q"]);
+const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+g", "alt+c", "alt+j", "alt+u", "alt+q", ...toastNumbers.map((number) => `alt+${number}`)]);
 
 export class Workspace {
   tabs: Tab[] = [];
@@ -490,13 +491,13 @@ export class Workspace {
     this.sentPrompts.add(id);
   }
 
-  markTurn(id: PaneId, mark: TurnMark, wakeup: boolean, reply?: string, toast?: QuietToast): void {
+  markTurn(id: PaneId, mark: TurnMark, wakeup: boolean, { reply, toast, prompt, answerNeeded }: TurnText = {}): void {
     if (!this.tabOf(id)) return;
     const turn = { ...this.turns.get(id) };
     const n = ++this.turnCount;
     const sent = this.sentPrompts.delete(id);
-    if (mark === "prompt") turn.prompt = { n, by: wakeup ? "task" : sent ? "sent" : "you", at: this.now() };
-    else turn.end = { n, toast: reply === undefined ? "none" : (toast ?? "full"), at: this.now() };
+    if (mark === "prompt") turn.prompt = { n, by: wakeup ? "task" : sent ? "sent" : "you", at: this.now(), ...(prompt !== undefined ? { text: prompt } : {}) };
+    else turn.end = { n, toast: reply === undefined ? "none" : (toast ?? "full"), at: this.now(), ...(reply !== undefined ? { reply } : {}), ...(answerNeeded ? { answerNeeded } : {}) };
     this.turns.set(id, turn);
   }
 
@@ -1013,8 +1014,6 @@ export class Workspace {
     if (waiting) return this.goToAgent(waiting);
     const failedJob = this.jobs.find((job) => job.state === "failed" && !job.seen);
     if (failedJob) return this.openJob(failedJob.id);
-    const replied = rotated.find((entry) => this.hasUnread(entry.id));
-    if (replied) return this.peekAt(replied.id);
     const done = rotated.find((entry) => finished(entry.id));
     if (!done) {
       this.message = "No agent needs you";
@@ -1047,36 +1046,45 @@ export class Workspace {
     return consumed;
   }
 
-  private peekReply(): void {
-    const agents = [...this.replies].filter(([id, kept]) => this.tabOf(id) && kept.length > 0).map(([id]) => id);
-    const at = (id: PaneId) => this.latestReply(id)?.at ?? Number.NEGATIVE_INFINITY;
-    const newest = (candidates: PaneId[]) => candidates.sort((a, b) => at(b) - at(a))[0];
-    const here = agents.filter((id) => this.tabOf(id) === this.tab);
-    const target = newest(here.filter((id) => this.hasUnread(id))) ?? here.find((id) => id === this.focused) ?? newest(here);
-    if (target === undefined) {
-      this.message = agents.some((id) => this.hasUnread(id)) ? "No reply in this workspace; Alt q lists the others waiting" : "No agent reply to show";
+  private openToast(number: number): void {
+    const toast = this.toasts()[number - 1];
+    if (!toast) {
+      this.message = `No toast ${number}`;
       return;
     }
-    this.peekAt(target);
+    if (toast.kind === "job") return this.openJob(toast.job.id);
+    if (toast.kind === "note") return this.jobStatus(toast.id) ? this.openJob(toast.id) : this.focusPane(toast.id);
+    this.peekAt(toast.id, this.tab);
   }
 
-  private peekAt(id: PaneId): void {
+  private peekAt(id: PaneId, over = this.tabOf(id)): void {
     const kept = this.replies.get(id) ?? [];
     const tab = this.tabOf(id);
-    if (kept.length === 0 || !tab) return;
-    this.active = this.tabs.indexOf(tab);
-    for (const popup of this.popups.filter((candidate) => candidate.tabId === tab.id && candidate.kind === "job")) this.popupExited(popup.id);
+    if (kept.length === 0 || !tab || !over) return;
+    this.active = this.tabs.indexOf(over);
+    for (const popup of this.popups.filter((candidate) => candidate.tabId === over.id && candidate.kind === "job")) this.popupExited(popup.id);
     this.peeking = true;
     const key = `peek:${id}:${kept.at(-1)!.at}`;
-    if (!this.raisePeek(tab, key)) {
+    if (!this.raisePeek(over, key)) {
       const title = `${this.paneNames.get(id) ?? "Claude"} · ${tab.name}`;
       const unread = kept.filter((reply) => reply.unread);
       const only = unread.length === 1 ? unread[0] : unread.length === 0 && kept.length === 1 ? kept[0] : undefined;
-      if (only) this.host.peekReply(id, title, only.text, key);
-      else this.host.pickReply(id, title, replyChoices(kept, this.now()), key);
+      const near = over === tab ? id : this.focused;
+      if (only) this.host.peekReply(id, title, only.text, key, near);
+      else this.host.pickReply(id, title, replyChoices(kept, this.now()), key, near);
     }
     this.seeReply(id);
     this.acknowledge(id);
+  }
+
+  private goToReplySource(): void {
+    const popup = this.popup;
+    const id = popup?.kind === "view" && popup.key?.startsWith("peek:") ? Number(popup.key.split(":")[1]) : undefined;
+    const tab = id === undefined ? undefined : this.tabOf(id);
+    if (!popup || id === undefined || !tab) return;
+    this.host.destroy(popup.id);
+    this.popupExited(popup.id);
+    this.goToAgent({ index: this.tabs.indexOf(tab), id });
   }
 
   private raisePeek(tab: Tab, key: string): boolean {
@@ -1148,7 +1156,8 @@ export class Workspace {
       return true;
     }
     const binding = lookup(this.mode, key);
-    if (binding?.command.type === "dismiss-toast" && this.toasts().length === 0) return false;
+    if ((binding?.command.type === "dismiss-toast" || binding?.command.type === "open-toast") && this.toasts().length === 0) return false;
+    if (binding?.command.type === "reply-source" && !this.popup?.key?.startsWith("peek:")) return false;
     if (binding?.command.type === "pass") {
       this.mode = "normal";
       return false;
@@ -1485,8 +1494,10 @@ export class Workspace {
         return;
       case "next-attention":
         return this.jumpToAttention();
-      case "peek-reply":
-        return this.peekReply();
+      case "open-toast":
+        return this.openToast(command.number);
+      case "reply-source":
+        return this.goToReplySource();
       case "dismiss-toast":
         return this.dismissToast();
       case "toggle-job": {

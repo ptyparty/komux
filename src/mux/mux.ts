@@ -234,12 +234,12 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     }));
   };
 
-  const openPeek = (near: PaneId, title: string, spec: unknown, key: string, list = false) => {
-    const tabId = workspace.tabOf(near)?.id;
+  const openPeek = (near: PaneId, over: PaneId, title: string, spec: unknown, key: string, list = false) => {
+    const tabId = workspace.tabOf(over)?.id;
     if (tabId === undefined) return;
     const file = join(tabDirs.tabDir(tabId), `peek-${near}.json`);
     void Bun.write(file, JSON.stringify(spec)).then(() => {
-      openViewPopup(near, [...selfCommand(), "peek", file, "--pane", String(near), ...(list ? ["--list"] : [])], title, { width: 80, height: 80 }, true, key);
+      openViewPopup(over, [...selfCommand(), "peek", file, "--pane", String(near), ...(list ? ["--list"] : [])], title, { width: 80, height: 80 }, true, key);
       refresh();
     });
   };
@@ -267,8 +267,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     },
     runningCommand: (id) => runningCommands.get(id)?.commandLine,
     shellCommand: (text) => [process.env.SHELL ?? "/bin/sh", "-c", text],
-    peekReply: (near, title, text, key) => openPeek(near, title, peekSpec(title, text), key),
-    pickReply: (near, title, choices, key) => openPeek(near, title, { title, replies: choices }, key, true),
+    peekReply: (near, title, text, key, over) => openPeek(near, over, title, peekSpec(title, text), key),
+    pickReply: (near, title, choices, key, over) => openPeek(near, over, title, { title, replies: choices }, key, true),
     composeClaude: (near, candidates, context) => {
       const target = composeTarget(near, candidates);
       if (target === undefined) return "No native Claude in this tab";
@@ -645,9 +645,9 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return { ok: true, result: { wasZoomed: was } };
         }
         case "agent.state": {
-          const { paneId, state, detail, sessionId, reply, toast, wakeup, turn, background } = request.params;
+          const { paneId, state, detail, sessionId, reply, toast, answerNeeded, prompt, wakeup, turn, background } = request.params;
           if (sessionId) trackSession(paneId, sessionId, state === "clear");
-          if (turn) workspace.markTurn(paneId, turn, wakeup ?? false, reply, toast);
+          if (turn) workspace.markTurn(paneId, turn, wakeup ?? false, { reply, toast, prompt, answerNeeded });
           if (background && state !== "clear") workspace.setBackground(paneId, background);
           const notify = workspace.setAgentState(paneId, state === "clear" ? undefined : state, reply, toast, wakeup);
           if (notify) {

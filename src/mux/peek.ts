@@ -3,9 +3,12 @@ import { age } from "../claude/sessions.ts";
 import { firstLine } from "./fit.ts";
 import type { AgentState, Reply } from "./workspace.ts";
 
+const goHint = "Alt g goes to this Claude";
+
 export function peekSpec(title: string, text: string): FormSpec {
   return {
     title,
+    description: goHint,
     elements: [
       { type: "markdown", text },
       { type: "text", id: "reply", label: "Reply", multiline: true, placeholder: "Ctrl+s sends · Esc closes" },
@@ -23,6 +26,7 @@ export function replyChoices(replies: Reply[], now: number): ReplyChoice[] {
 export function pickSpec(title: string, choices: ReplyChoice[]): FormSpec {
   return {
     title,
+    description: goHint,
     elements: [
       {
         type: "choice",

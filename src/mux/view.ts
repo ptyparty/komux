@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { BoxRenderable, TextRenderable, bg, bold, fg, type CliRenderer, type StyledText } from "@opentui/core";
 import { styled, type Part } from "../ui/styled.ts";
 import { age } from "../claude/sessions.ts";
-import { leaderLabel, type Hint } from "./keymap.ts";
+import { leaderLabel, toastNumbers, type Hint } from "./keymap.ts";
 import { firstLine, fit } from "./fit.ts";
 import { JobsPanel, jobBadge, jobDetail } from "./jobs-panel.ts";
 import { KeysCard, PaletteCard } from "./keys-card.ts";
@@ -312,12 +312,21 @@ export class MuxView {
     if (toasts.length === 0) return;
     const maxWidth = Math.floor(this.renderer.width * 0.6);
     toasts.forEach((toast, index) => {
-      const look = this.toastLook(toast);
+      const number = toastNumbers[index];
+      const look = this.toastLook(toast, number);
       const target = toast.kind === "job" ? toast.job.id : toast.id;
-      const width = Math.min(Math.max(Bun.stringWidth(look.title) + Bun.stringWidth(look.aside) + 2, Bun.stringWidth(look.detail), Bun.stringWidth(look.keys)) + 3, maxWidth);
+      const tag = number === undefined ? "" : `${number} `;
+      const title = `${tag}${look.title}`;
+      const width = Math.min(Math.max(Bun.stringWidth(title) + Bun.stringWidth(look.aside) + 2, Bun.stringWidth(look.detail), Bun.stringWidth(look.keys)) + 3, maxWidth);
       const room = width - 3;
-      const gap = Math.max(room - Bun.stringWidth(look.title) - Bun.stringWidth(look.aside), 1);
-      const lines: Part[] = [bold(fg(look.color)(fit(look.title, room))), fg(theme.muted)(`${" ".repeat(gap)}${look.aside}`), "\n", fg(look.dim ? theme.muted : theme.text)(fit(look.detail, room))];
+      const gap = Math.max(room - Bun.stringWidth(title) - Bun.stringWidth(look.aside), 1);
+      const lines: Part[] = [
+        fg(theme.muted)(tag),
+        bold(fg(look.color)(fit(look.title, Math.max(room - tag.length, 0)))),
+        fg(theme.muted)(`${" ".repeat(gap)}${look.aside}`),
+        "\n",
+        fg(look.dim ? theme.muted : theme.text)(fit(look.detail, room)),
+      ];
       if (look.keys) lines.push("\n", fg(theme.muted)(fit(look.keys, room)));
       const shown = this.toastCards[index] ?? this.addToastCard();
       shown.target = target;
@@ -341,19 +350,19 @@ export class MuxView {
     return shown;
   }
 
-  private toastLook(toast: ReturnType<Workspace["toasts"]>[number]): { title: string; aside: string; detail: string; keys: string; color: string; dim?: boolean } {
+  private toastLook(toast: ReturnType<Workspace["toasts"]>[number], number: number | undefined): { title: string; aside: string; detail: string; keys: string; color: string; dim?: boolean } {
     if (toast.kind === "note") {
       return { title: `📣 ${this.workspace.jobStatus(toast.id)?.name ?? "script"}`, aside: toast.tab.name, detail: firstLine(toast.note.text, 60), keys: "", color: theme.accent };
     }
     if (toast.kind === "reply") {
       const name = this.workspace.paneNames.get(toast.id) ?? "Claude";
-      const keys = toast.brief ? "" : "Alt p peek  Alt x dismiss";
+      const keys = toast.brief ? "" : [number === undefined ? "" : `Alt ${number} open`, "Alt x dismiss"].filter(Boolean).join("  ");
       return { title: `💬 ${name}`, aside: toast.tab.name, detail: firstLine(toast.reply.text, 60), keys, color: theme.accent, dim: toast.brief };
     }
     const { job } = toast;
     const failed = job.state === "failed";
     const verb = failed ? "failed" : job.state === "running" ? "running" : "passed";
-    const keys = failed ? "Alt a open  Alt x dismiss" : "";
+    const keys = failed ? [number === undefined ? "Alt a open" : `Alt ${number} open`, "Alt x dismiss"].join("  ") : "";
     return { title: `${jobBadge(job)} ${job.name} ${verb}`, aside: jobDetail(job, Date.now()), detail: `${toast.tab.name} › ${job.name}`, keys, color: failed ? theme.error : theme.ok, dim: true };
   }
 

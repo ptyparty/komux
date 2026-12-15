@@ -26,7 +26,8 @@ export type Command =
   | { type: "next-attention" }
   | { type: "compose-claude" }
   | { type: "context-claude" }
-  | { type: "peek-reply" }
+  | { type: "open-toast"; number: number }
+  | { type: "reply-source" }
   | { type: "dismiss-toast" }
   | { type: "toggle-job" }
   | { type: "toggle-drawer" }
@@ -72,6 +73,8 @@ function directional(letters: Record<Direction, string>, prefix: string, name: s
   }));
 }
 
+export const toastNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
 const enterMode = (key: string, mode: Mode, name: string): Binding => ({ keys: [key], command: { type: "mode", mode }, name });
 
 export const keymap: Record<Mode, ModeKeys> = {
@@ -88,7 +91,8 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["alt+a"], command: { type: "next-attention" }, name: "next agent needing you" },
       { keys: ["alt+c"], command: { type: "compose-claude" }, name: "message Claude" },
       { keys: ["alt+shift+c", "alt+shift+C"], command: { type: "context-claude" }, name: "message Claude about this" },
-      { keys: ["alt+p"], command: { type: "peek-reply" }, name: "peek at a reply" },
+      ...toastNumbers.map((number): Binding => ({ keys: [`alt+${number}`], command: { type: "open-toast", number }, ...(number === 1 ? { name: "open the top toast" } : {}) })),
+      { keys: ["alt+g"], command: { type: "reply-source" }, name: "go to the Claude whose reply is open" },
       { keys: ["alt+x"], command: { type: "dismiss-toast" }, name: "dismiss the top toast" },
       { keys: ["alt+j"], command: { type: "toggle-job" }, name: "hide or reopen a job or question" },
       { keys: ["alt+d"], command: { type: "toggle-drawer" }, name: "shell drawer" },
@@ -115,7 +119,6 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["b"], command: { type: "background-pane" }, then: "normal", name: "send this pane to the background" },
       { keys: ["c"], command: { type: "compose-claude" }, then: "normal" },
       { keys: ["shift+c"], command: { type: "context-claude" }, then: "normal" },
-      { keys: ["v"], command: { type: "peek-reply" }, then: "normal" },
       { keys: ["g"], command: { type: "next-attention" }, then: "normal" },
       { keys: ["d"], command: { type: "detach" }, then: "normal", name: "detach" },
       { keys: ["?", "/"], command: { type: "palette" } },
@@ -301,7 +304,6 @@ export const leaderGroups: KeyGroup[] = [
     hints: [
       { keys: "c", description: "message" },
       { keys: "C", description: "about this" },
-      { keys: "v", description: "peek reply" },
       { keys: "g", description: "needs you" },
     ],
   },
@@ -321,7 +323,7 @@ export const withoutLeader: Hint[] = [
   { keys: "Alt u", description: "workspaces" },
   { keys: "Alt q", description: "questions" },
   { keys: "Alt c", description: "Claude" },
-  { keys: "Alt p", description: "peek" },
+  { keys: "Alt 1-9", description: "toast" },
   { keys: "Alt j", description: "job" },
   { keys: "Alt d", description: "drawer" },
   { keys: "Alt a", description: "needs you" },

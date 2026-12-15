@@ -27,7 +27,7 @@ export const controlRequest = z.discriminatedUnion("method", [
   }),
   z.object({
     method: z.literal("agent.state"),
-    params: z.object({ paneId: z.number().int(), state: z.enum(["working", "waiting", "done", "clear"]), detail: z.string().optional(), sessionId: z.string().min(1).optional(), reply: z.string().optional(), toast: z.enum(["brief", "none"]).optional(), wakeup: z.boolean().optional(), turn: z.enum(["prompt", "end"]).optional(), background: background.optional() }),
+    params: z.object({ paneId: z.number().int(), state: z.enum(["working", "waiting", "done", "clear"]), detail: z.string().optional(), sessionId: z.string().min(1).optional(), reply: z.string().optional(), toast: z.enum(["brief", "none"]).optional(), answerNeeded: z.boolean().optional(), prompt: z.string().optional(), wakeup: z.boolean().optional(), turn: z.enum(["prompt", "end"]).optional(), background: background.optional() }),
   }),
   z.object({
     method: z.literal("pane.open"),

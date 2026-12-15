@@ -49,14 +49,17 @@ class FakeHost implements PaneHost {
   composed: number[] = [];
   peeked: [number, string, string][] = [];
   peekKeys: string[] = [];
-  peekReply(near: number, title: string, text: string, key: string): void {
+  peekedOver: number[] = [];
+  peekReply(near: number, title: string, text: string, key: string, over: number): void {
     this.peeked.push([near, title, text]);
     this.peekKeys.push(key);
+    this.peekedOver.push(over);
   }
   picked: [number, string, ReplyChoice[]][] = [];
-  pickReply(near: number, title: string, choices: ReplyChoice[], key: string): void {
+  pickReply(near: number, title: string, choices: ReplyChoice[], key: string, over: number): void {
     this.picked.push([near, title, choices]);
     this.peekKeys.push(key);
+    this.peekedOver.push(over);
   }
   composeClaude(near: number, candidates: number[]): string | undefined {
     const target = this.claudes.has(near) ? near : candidates.find((id) => this.claudes.has(id));
@@ -881,36 +884,27 @@ describe("Workspace", () => {
     expect(workspace.hidePopup(compose)).toBe(false);
   });
 
-  test("Alt p and Alt a bring the open reply forward, and replace it once a newer reply arrives", () => {
+  test("Alt and a toast's number open its reply over this workspace, replacing an older reply open there", () => {
     const clock = { now: 0 };
     const host = new FakeHost();
     const workspace = new Workspace(host, undefined, undefined, () => clock.now);
     const agent = workspace.focused;
     press(workspace, "ctrl+space", "w", "c");
-    const elsewhere = workspace.active;
+    const here = workspace.active;
+    const near = workspace.focused;
     workspace.setAgentState(agent, "done", "Built it");
-    workspace.active = 0;
-    press(workspace, "alt+p");
-    workspace.openViewPopup(60, "peek", agent, undefined, host.peekKeys[0]);
-    workspace.openViewPopup(61, "Notebook", agent);
-    workspace.active = 0;
-    expect(press(workspace, "alt+p")).toEqual([true]);
-    expect(host.peeked).toHaveLength(1);
-    expect(workspace.popup?.id).toBe(60);
+    expect(press(workspace, "alt+1")).toEqual([true]);
+    expect(workspace.active).toBe(here);
+    expect(host.peeked).toEqual([[agent, "Claude · Tab #1", "Built it"]]);
+    expect(host.peekedOver).toEqual([near]);
+    expect(workspace.latestReply(agent)?.unread).toBe(false);
+    expect(workspace.toasts()).toEqual([]);
+    workspace.openViewPopup(60, "peek", near, undefined, host.peekKeys[0]);
     clock.now = 5;
-    workspace.active = elsewhere;
     workspace.setAgentState(agent, "done", "Built it again");
-    expect(press(workspace, "alt+a")).toEqual([true]);
+    expect(press(workspace, "alt+1")).toEqual([true]);
     expect(host.destroyed).toEqual([60]);
     expect(host.peeked.map(([, , text]) => text)).toEqual(["Built it", "Built it again"]);
-    expect(workspace.latestReply(agent)?.unread).toBe(false);
-    workspace.openViewPopup(62, "peek", agent, undefined, host.peekKeys[1]);
-    host.held.add(62);
-    workspace.openViewPopup(63, "Notebook", agent);
-    workspace.active = 0;
-    press(workspace, "alt+p");
-    expect(host.destroyed).toEqual([60, 62]);
-    expect(host.picked).toHaveLength(1);
   });
 
   test("peeking at an agent leaves another tab's open reply alone", () => {
@@ -922,9 +916,9 @@ describe("Workspace", () => {
     workspace.setAgentState(first, "done", "first reply");
     workspace.active = 0;
     workspace.setAgentState(second, "done", "second reply");
-    press(workspace, "alt+p");
+    press(workspace, "alt+1");
     workspace.openViewPopup(60, "peek", first, undefined, host.peekKeys[0]);
-    press(workspace, "alt+a");
+    press(workspace, "alt+q", "return");
     expect(host.peeked.map(([id]) => id)).toEqual([first, second]);
     expect(host.destroyed).toEqual([]);
   });
@@ -1006,17 +1000,17 @@ describe("Workspace", () => {
       const workspace = twoTabs();
       workspace.markTurn(1, "prompt", false);
       expect(workspace.turns.get(1)?.prompt).toMatchObject({ by: "you" });
-      workspace.markTurn(1, "end", false, "Built it");
+      workspace.markTurn(1, "end", false, { reply: "Built it" });
       expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "full" });
       workspace.markTurn(1, "prompt", true);
       expect(workspace.turns.get(1)?.prompt).toMatchObject({ by: "task" });
-      workspace.markTurn(1, "end", false, "Checked", "brief");
+      workspace.markTurn(1, "end", false, { reply: "Checked", toast: "brief" });
       expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "brief" });
       workspace.markTurn(1, "end", false);
       expect(workspace.turns.get(1)?.end).toMatchObject({ toast: "none" });
       workspace.expectSentPrompt(2);
       workspace.markTurn(2, "prompt", false);
-      workspace.markTurn(2, "end", false, "Started", "none");
+      workspace.markTurn(2, "end", false, { reply: "Started", toast: "none" });
       workspace.markTurn(2, "prompt", false);
       expect(workspace.turns.get(2)).toMatchObject({ prompt: { by: "you" }, end: { toast: "none" } });
       workspace.markTurn(99, "prompt", false);
@@ -1030,6 +1024,15 @@ describe("Workspace", () => {
       workspace.expectSentPrompt(2);
       workspace.markTurn(2, "prompt", false);
       expect(workspace.turns.get(2)?.prompt).toMatchObject({ by: "sent" });
+    });
+
+    test("turns keep the prompt as sent and the reply, and whether it wants an answer", () => {
+      const workspace = twoTabs();
+      workspace.markTurn(1, "prompt", false, { prompt: "Which colour?" });
+      workspace.markTurn(1, "end", false, { reply: "Red or blue?", answerNeeded: true });
+      expect(workspace.turns.get(1)).toMatchObject({ prompt: { text: "Which colour?" }, end: { reply: "Red or blue?", answerNeeded: true } });
+      workspace.markTurn(1, "end", false, { reply: "Done." });
+      expect(workspace.turns.get(1)?.end).not.toHaveProperty("answerNeeded");
     });
 
     test("a sent prompt that never arrives doesn't mark a later one", () => {
@@ -1637,7 +1640,7 @@ describe("Workspace", () => {
       expect(workspace.popup).toMatchObject({ id: newest, kind: "job" });
     });
 
-    test("Alt p shows the newest unread reply in this workspace, and Alt x dismisses the top toast", () => {
+    test("Alt x dismisses the top toast, and Alt 1 opens the one now on top where you are", () => {
       const clock = { now: 0 };
       const { host, workspace } = ide(clock);
       const merlot = workspace.tab;
@@ -1649,10 +1652,11 @@ describe("Workspace", () => {
       workspace.setAgentState(other, "done", "second");
       press(workspace, "alt+x");
       expect(workspace.toasts()).toMatchObject([{ kind: "reply", id: other }]);
-      workspace.active = workspace.tabs.indexOf(merlot);
-      press(workspace, "alt+p");
-      expect(workspace.tab).toBe(merlot);
+      const here = workspace.tab;
+      press(workspace, "alt+1");
+      expect(workspace.tab).toBe(here);
       expect(host.peeked.map(([id]) => id)).toEqual([other]);
+      expect(workspace.tabs.indexOf(merlot)).toBeGreaterThanOrEqual(0);
       expect(press(workspace, "alt+x")).toEqual([false]);
     });
 
@@ -1672,7 +1676,7 @@ describe("Workspace", () => {
       expect(workspace.toasts()).toMatchObject([{ kind: "reply", id: agent, reply: { text: "second" } }]);
     });
 
-    test("Alt a shows an agent's question where you are, then peeks at unread replies", () => {
+    test("Alt a shows an agent's question where you are, and leaves unread replies to their toasts", () => {
       const { host, workspace } = ide({ now: 5 });
       const [first, second] = paneIds(workspace.tab.root) as [number, number];
       press(workspace, "ctrl+space", "w", "c");
@@ -1685,7 +1689,7 @@ describe("Workspace", () => {
       workspace.popupExited(90);
       workspace.active = 0;
       press(workspace, "alt+a");
-      expect(host.peeked).toEqual([[first, "Claude · merlot", "Which one?"]]);
+      expect(host.peeked).toEqual([]);
       expect(workspace.tab).toBe(merlot);
     });
 
@@ -1698,7 +1702,7 @@ describe("Workspace", () => {
       workspace.setAgentState(agent, "done", "**Built** it\nmore");
       expect(workspace.tabUnread(workspace.tab)).toBe(true);
       expect(workspace.toasts()).toMatchObject([{ kind: "reply", id: agent, reply: { text: "**Built** it\nmore" } }]);
-      press(workspace, "alt+p");
+      press(workspace, "alt+1");
       expect(host.peeked).toEqual([[agent, "Claude · merlot", "**Built** it\nmore"]]);
       expect(workspace.toasts()).toEqual([]);
       expect(workspace.agents.has(agent)).toBe(false);
@@ -1706,8 +1710,7 @@ describe("Workspace", () => {
       press(workspace, "alt+h");
       expect(workspace.tabUnread(workspace.tab)).toBe(false);
       const empty = new Workspace(new FakeHost());
-      press(empty, "alt+p");
-      expect(empty.message).toBe("No agent reply to show");
+      expect(press(empty, "alt+1")).toEqual([false]);
     });
 
     test("a reply marked for no toast leaves the tab as it was before the turn", () => {
@@ -1830,7 +1833,7 @@ describe("Workspace", () => {
       expect(workspace.replies.get(agent)?.map((reply) => reply.text)).toEqual(["Shall I start?", "Build passed."]);
     });
 
-    test("Alt p goes to the agent whose unread reply is newest, not whose last reply is", () => {
+    test("toasts are numbered in the order they show, so Alt and a number opens the one you pick", () => {
       const clock = { now: 1 };
       const { host, workspace } = ide(clock);
       const [first, second] = paneIds(workspace.tab.root) as [number, number];
@@ -1841,36 +1844,33 @@ describe("Workspace", () => {
       clock.now = 10;
       workspace.setAgentState(first, "working");
       workspace.setAgentState(first, "done", "Build passed.", "brief");
-      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
-      press(workspace, "alt+p");
+      expect(workspace.toasts().map((toast) => toast.kind === "reply" && [toast.id, toast.reply.text])).toEqual([
+        [first, "Build passed."],
+        [second, "newer question"],
+        [first, "older question"],
+      ]);
+      press(workspace, "alt+2");
       expect(host.picked).toEqual([]);
       expect(host.peeked.map(([id, , text]) => [id, text])).toEqual([[second, "newer question"]]);
     });
 
-    test("Alt p opens a lone reply and lists the agent's replies when there is a choice", () => {
+    test("a toast opens a lone reply, and lists the agent's replies when there is a choice", () => {
       const clock = { now: 0 };
       const { host, workspace } = ide(clock);
       const agent = workspace.focused;
       press(workspace, "ctrl+space", "w", "c");
       const elsewhere = workspace.active;
       workspace.setAgentState(agent, "done", "first");
-      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
-      press(workspace, "alt+p");
+      press(workspace, "alt+1");
       expect(host.peeked.map(([, , text]) => text)).toEqual(["first"]);
-      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
-      press(workspace, "alt+p");
-      expect(host.peeked.map(([, , text]) => text)).toEqual(["first", "first"]);
       clock.now = 120_000;
-      workspace.active = elsewhere;
       workspace.setAgentState(agent, "done", "second");
-      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
-      press(workspace, "alt+p");
-      expect(host.peeked.map(([, , text]) => text)).toEqual(["first", "first", "second"]);
-      workspace.active = elsewhere;
+      press(workspace, "alt+1");
+      expect(host.peeked.map(([, , text]) => text)).toEqual(["first", "second"]);
       workspace.setAgentState(agent, "done", "**third**\nmore");
       workspace.setAgentState(agent, "done", "fourth");
-      workspace.active = workspace.tabs.findIndex((tab) => tab.name === "merlot");
-      press(workspace, "alt+p");
+      press(workspace, "alt+1");
+      expect(workspace.active).toBe(elsewhere);
       expect(host.picked).toHaveLength(1);
       const [near, title, choices] = host.picked[0]!;
       expect([near, title]).toEqual([agent, "Claude · merlot"]);
@@ -2067,16 +2067,18 @@ describe("Workspace", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
     const agent = workspace.focused;
+    workspace.openProject("merlot");
+    const near = workspace.focused;
     workspace.setAgentState(agent, "done", "Built it");
     workspace.openPopup(50, "Deploy?");
-    expect(press(workspace, "alt+p", "alt+h")).toEqual([true, false]);
+    expect(press(workspace, "alt+1", "alt+h")).toEqual([true, false]);
     expect(host.peeked.map(([id]) => id)).toEqual([agent]);
-    workspace.openViewPopup(60, "peek", agent);
+    workspace.openViewPopup(60, "peek", near);
     expect(press(workspace, "alt+x", "alt+j")).toEqual([false, true]);
     expect(host.destroyed).toContain(60);
     expect(workspace.popup?.id).toBe(50);
     workspace.popupExited(50);
-    const job = workspace.runJob(agent, ["make"])!;
+    const job = workspace.runJob(near, ["make"])!;
     press(workspace, "ctrl+space", "j", "return");
     expect(workspace.popup).toMatchObject({ id: job, kind: "job" });
     workspace.jobFinished(job, 0);
@@ -2820,16 +2822,37 @@ describe("a new Claude in its own workspace", () => {
   });
 });
 
-describe("Alt p", () => {
-  test("stays in this workspace, and points at Alt q when the unread replies are elsewhere", () => {
-    const workspace = new Workspace(new FakeHost(), "/home");
+describe("Alt and a toast's number", () => {
+  test("Alt g in a reply opened elsewhere goes to its Claude, and passes to the program otherwise", () => {
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home");
     const agent = workspace.focused;
     press(workspace, "ctrl+space", "w", "c");
-    const here = workspace.active;
+    const near = workspace.focused;
     workspace.setAgentState(agent, "done", "Built it");
-    press(workspace, "alt+p");
-    expect(workspace.active).toBe(here);
-    expect(workspace.message).toBe("No reply in this workspace; Alt q lists the others waiting");
+    expect(press(workspace, "alt+g")).toEqual([false]);
+    press(workspace, "alt+1");
+    workspace.openViewPopup(60, "peek", near, undefined, host.peekKeys[0]);
+    expect(press(workspace, "alt+g")).toEqual([true]);
+    expect(host.destroyed).toEqual([60]);
+    expect([workspace.active, workspace.focused]).toEqual([0, agent]);
+  });
+
+  test("a failed job's toast opens the job, as clicking it does", () => {
+    const workspace = new Workspace(new FakeHost(), "/home");
+    const job = workspace.runJob(workspace.focused, ["make"])!;
+    press(workspace, "ctrl+space", "w", "c");
+    workspace.jobFinished(job, 1);
+    press(workspace, "alt+1");
+    expect([workspace.active, workspace.popup?.id]).toEqual([0, job]);
+  });
+
+  test("a number past the last toast says so", () => {
+    const workspace = new Workspace(new FakeHost(), "/home");
+    const job = workspace.runJob(workspace.focused, ["make"])!;
+    workspace.jobFinished(job, 1);
+    expect(press(workspace, "alt+2")).toEqual([true]);
+    expect(workspace.message).toBe("No toast 2");
   });
 });
 

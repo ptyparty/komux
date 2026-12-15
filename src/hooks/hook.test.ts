@@ -26,7 +26,12 @@ function restore(key: string, value: string | undefined): void {
 describe("komux hook", () => {
   test("events map to agent states", () => {
     expect(stateForEvent({ hook_event_name: "UserPromptSubmit" })).toEqual({ state: "working", turn: "prompt" });
-    expect(stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>done</task-notification>" })).toEqual({ state: "working", wakeup: true, turn: "prompt" });
+    expect(stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>done</task-notification>" })).toEqual({
+      state: "working",
+      wakeup: true,
+      turn: "prompt",
+      prompt: "<task-notification>done</task-notification>",
+    });
     expect(stateForEvent({ hook_event_name: "Stop" })).toEqual({ state: "done", turn: "end" });
     expect(stateForEvent({ hook_event_name: "SessionEnd" })).toEqual({ state: "clear" });
     expect(stateForEvent({ hook_event_name: "Notification", notification_type: "permission_prompt", message: "needs permission" })).toEqual({
@@ -50,13 +55,22 @@ describe("komux hook", () => {
 
   test("a prompt that is a task notification starts a wakeup turn", () => {
     const prompt = (text: string) => stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: text });
-    expect(prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")).toEqual({ state: "working", wakeup: true, turn: "prompt" });
-    expect(prompt("why does <task-notification> show up?")).toEqual({ state: "working", turn: "prompt" });
+    expect(prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")).toMatchObject({ state: "working", wakeup: true, turn: "prompt" });
+    expect(prompt("why does <task-notification> show up?")).toEqual({ state: "working", turn: "prompt", prompt: "why does <task-notification> show up?" });
   });
 
-  test("a reply's last line can ask for a brief toast or none", () => {
+  test("a prompt carries its text, cut to the same length as a reply", () => {
+    const prompt = (text: string) => stateForEvent({ hook_event_name: "UserPromptSubmit", prompt: text });
+    expect(prompt("Build it")).toEqual({ state: "working", turn: "prompt", prompt: "Build it" });
+    expect(prompt("  ")).not.toHaveProperty("prompt");
+    expect(prompt("x".repeat(9000))).toMatchObject({ prompt: "x".repeat(8000) });
+  });
+
+  test("a reply's last line can ask for a brief toast or none, or say it needs an answer, and is left out of the reply", () => {
     const stop = (message: string) => stateForEvent({ hook_event_name: "Stop", last_assistant_message: message });
-    expect(stop("Done.\n\n**KOMUX: NO TOAST**\n")).toEqual({ state: "done", reply: "Done.\n\n**KOMUX: NO TOAST**\n", turn: "end", toast: "none" });
+    expect(stop("Done.\n\n**KOMUX: NO TOAST**\n")).toEqual({ state: "done", reply: "Done.", turn: "end", toast: "none" });
+    expect(stop("Red or blue?\n\n**KOMUX: ANSWER NEEDED**")).toEqual({ state: "done", reply: "Red or blue?", turn: "end", answerNeeded: true });
+    expect(stop("**KOMUX: NO TOAST**")).toEqual({ state: "done", reply: undefined, turn: "end", toast: "none" });
     expect(stop("Build passed.\nkomux: brief toast")).toMatchObject({ toast: "brief" });
     expect(stop("Shall I start?")).toEqual({ state: "done", reply: "Shall I start?", turn: "end" });
     expect(stop("KOMUX: NO TOAST\nbut then more")).not.toHaveProperty("toast");

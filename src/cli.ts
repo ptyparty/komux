@@ -93,7 +93,7 @@ Usage:
       Claude Code hook: reads the hook's JSON on stdin and reports the agent's state to komux.
       Permission requests become a popup in the agent's tab. Does nothing outside komux.
   komux peek spec.json --pane ID [--list]
-      Show an agent's reply (what Alt p opens); a typed reply is sent to pane ID.
+      Show an agent's reply (what Alt and a toast's number opens); a typed reply is sent to pane ID.
       With --list, the file lists the agent's replies to pick one from.
   komux setup [--yes|--pick|--remove]
       List komux's Claude Code hooks, skill and rules and whether each is set up in Claude's config.
