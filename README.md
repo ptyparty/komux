@@ -84,6 +84,7 @@ komux takes one key from the programs in its panes, **Ctrl Space**, plus a handf
 | Alt c, Alt C | message Claude, with what you're looking at |
 | Alt 1–9, Alt x | open the toast with that number, dismiss the top toast |
 | Alt g | in a reply you opened from its toast, go to its Claude |
+| Alt r, Alt l, Alt U, Alt A | with a plugin's inbox, in an open reply: mark it read, leave it unanswered, mark it unread, archive it |
 | Alt j | hide or reopen a job or question |
 | Alt d | the shell drawer |
 | Alt a | the next agent that needs you |
@@ -111,6 +112,8 @@ Typing filters the workspaces by title, description and directory, and offers a 
 When komux starts with no `startup` tabs and you have workspaces from before, it opens the picker as "Pick up a workspace". Picking one goes there instead of the fresh tab, which is then forgotten; Esc keeps the fresh tab.
 
 **Waiting for you.** The tray always starts with `? N`, the number of things agents are waiting on you for in every running workspace: permission requests, plans, questions and komux forms that are still open, Claudes waiting for input, and Claude replies you haven't read (brief and silent replies don't count). Alt q, or a click on the chip, lists them oldest first with the workspace each is in and how long it has waited. Enter goes to that workspace and puts the question or reply on screen. Alt q and Alt u work while a question is showing.
+
+**A plugin's inbox.** When a plugin supplies an `inbox`, as ponpoko's does, Alt q and the `? N` chip list its items, read or not, in place of komux's unread replies. `●` marks an unread item and `○` a read one still open. Enter opens a Claude's reply over the workspace you're in, which reads it, and hands any other item to the plugin. Typing doesn't filter this list: **a** answers, **m** marks a report read, **l** leaves a question unanswered, **u** marks it unread and **e** archives it. In an open reply, **Ctrl s** sends your answer and **Alt r**, **Alt l**, **Alt U** and **Alt A** do the same as m, l, u and e. Toasts and the tab's `💬` stay komux's own.
 
 Workspace mode, Ctrl Space w, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it straight away (it stays in the picker; the only open workspace can't be closed), `r` renames it, `R` rebuilds it from its layout with a new Claude once you type `yes`, `d` deletes it once you type `yes`, and `a` goes back to the last one.
 
@@ -329,6 +332,12 @@ export default {
 ```
 
 Removing the line removes the plugin. Plugins can't use a key the config or another plugin already binds.
+
+One plugin can also supply an `inbox`, which komux shows on Alt q in place of its own unread replies:
+
+- `stream`: a program komux runs for the session's life, as with a helper. Each time the inbox changes it prints the whole of it on one line, as `{"items": [...]}`. Each item has an `id`, a one-line `title`, `at` in milliseconds, `read`, `answerNeeded`, and optionally `session` (the Claude's session id, so komux knows its pane), `detail` (shown under the title) and `text` (the reply to show). While the program isn't running, komux falls back to its own replies.
+- `handle`: komux runs it with the item's id and a verb appended (`read`, `unread`, `done`, `declined` or `archive`), plus `--text TEXT` for an answer typed in the reply view.
+- `open`: optional; komux runs it with the item's id appended for an item it can't show itself, such as one not from a Claude.
 
 ## Event stream
 

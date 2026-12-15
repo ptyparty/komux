@@ -82,6 +82,16 @@ export class Launcher {
           ["␣", "mark jobs"],
           ["Esc", "start none"],
         ]
+      : asking && prompt.inbox
+      ? [
+          ["⏎", "open"],
+          ["a", "answer"],
+          ["m", "mark read"],
+          ["l", "leave"],
+          ["u", "unread"],
+          ["e", "archive"],
+          ["Esc", "close"],
+        ]
       : asking
       ? [
           ["⏎", "go"],

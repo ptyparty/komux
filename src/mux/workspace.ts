@@ -11,6 +11,7 @@ import { agentBadges, agentColors, badgeColor, commandBadges, commandColors, typ
 import { replyChoices, type ReplyChoice } from "./peek.ts";
 import { expandHome, findRepo, looksLikePath, resolveTarget, type Project } from "./projects.ts";
 import type { SavedReply } from "./reply-store.ts";
+import { afterVerb, type InboxItem, type InboxVerb } from "./inbox.ts";
 
 export type Drawer = { id: PaneId; height: number; open: boolean; zoomed: boolean };
 export type Opened = { project: Project; args?: Record<string, string> };
@@ -38,7 +39,7 @@ export type SwitchEntry = { kind: "tab" | "closed" | "project"; name: string; di
 
 export type PopupSize = { width: number; height: number };
 export type Popup = { id: PaneId; title: string; tabId: number; kind: "ask" | "view" | "job"; askingPane?: PaneId; size?: PopupSize; hidden?: boolean; key?: string; openedAt?: number };
-export type Question = { title: string; tabId: number; at: number; popup?: PaneId; pane?: PaneId; reply?: PaneId };
+export type Question = { title: string; tabId?: number; at: number; popup?: PaneId; pane?: PaneId; reply?: PaneId; inbox?: InboxItem };
 
 export type JobState = "running" | "succeeded" | "failed";
 export type Job = { id: PaneId; tabId: number; name: string; command?: string[]; state: JobState; code?: number | null; started: number; finished?: number; seen: boolean; agent?: boolean; dock: boolean; layout?: boolean; startedBy?: PaneId };
@@ -82,6 +83,7 @@ export type Prompt = {
   selected: number;
   target?: string;
   fromPicker?: boolean;
+  inbox?: boolean;
 };
 
 export type PanePlacement = "right" | "below" | "tab";
@@ -96,7 +98,7 @@ export interface PaneHost {
   shellCommand(text: string): string[];
   composeClaude(near: PaneId, candidates: PaneId[], context?: ComposeContext[]): string | undefined;
   contextClaude(near: PaneId, candidates: PaneId[]): string | undefined;
-  peekReply(near: PaneId, title: string, text: string, key: string, over: PaneId): void;
+  peekReply(near: PaneId, title: string, text: string, key: string, over: PaneId, item?: InboxItem): void;
   pickReply(near: PaneId, title: string, choices: ReplyChoice[], key: string, over: PaneId): void;
   tabClosed(tabId: number): void;
   projects(): Project[];
@@ -120,11 +122,23 @@ export interface PaneHost {
   keepReplies(session: string, replies: SavedReply[]): void;
   openBinding(near: PaneId, binding: KeyBinding, key: string): void;
   redraw(id: PaneId): void;
+  inboxVerb(id: string, verb: InboxVerb, text?: string): void;
+  openInboxItem(id: string): boolean;
 }
 
 export type InputKey = Key & { sequence: string };
 
-const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+g", "alt+c", "alt+j", "alt+u", "alt+q", ...toastNumbers.map((number) => `alt+${number}`)]);
+const inboxDone: Record<InboxVerb, string> = {
+  read: "Marked it read",
+  unread: "Marked it unread",
+  done: "Marked it read and handled",
+  declined: "Left it unanswered",
+  progress: "Marked it in progress",
+  archive: "Archived it",
+  unarchive: "Put it back in the inbox",
+};
+
+const popupPassthrough = new Set([leaderKey, "alt+x", "alt+a", "alt+g", "alt+r", "alt+l", "alt+shift+u", "alt+shift+U", "alt+shift+a", "alt+shift+A", "alt+c", "alt+j", "alt+u", "alt+q", ...toastNumbers.map((number) => `alt+${number}`)]);
 
 export class Workspace {
   tabs: Tab[] = [];
@@ -147,6 +161,7 @@ export class Workspace {
   readonly agents = new Map<PaneId, AgentState>();
   private readonly waitingSince = new Map<PaneId, number>();
   readonly replies = new Map<PaneId, Reply[]>();
+  inbox: InboxItem[] | undefined;
   private readonly replySessions = new Map<PaneId, string>();
   private readonly beforeTurn = new Map<PaneId, AgentState | undefined>();
   private readonly quieted = new Set<PaneId>();
@@ -941,7 +956,7 @@ export class Workspace {
       if (state !== "waiting" || asking.has(id) || !tab) return [];
       return [{ title: `${this.paneNames.get(id) ?? "Claude"} is waiting for you`, tabId: tab.id, at: this.waitingSince.get(id) ?? 0, pane: id }];
     });
-    const replied = [...this.replies].flatMap(([id, kept]): Question[] => {
+    const replied = this.inbox ? this.inboxQuestions(this.inbox) : [...this.replies].flatMap(([id, kept]): Question[] => {
       const tab = this.tabOf(id);
       const unread = kept.filter((reply) => reply.unread);
       if (!tab || unread.length === 0 || asking.has(id)) return [];
@@ -951,20 +966,109 @@ export class Workspace {
     return [...fromPopups, ...waiting, ...replied].sort((a, b) => a.at - b.at);
   }
 
+  private inboxQuestions(items: InboxItem[]): Question[] {
+    return items.map((item): Question => {
+      const pane = this.inboxPane(item);
+      const tab = this.tabOf(pane);
+      return { title: item.title, at: item.at, inbox: item, ...(tab ? { tabId: tab.id } : {}), ...(pane !== undefined ? { reply: pane } : {}) };
+    });
+  }
+
+  setInbox(items: InboxItem[] | undefined): void {
+    this.inbox = items;
+    if (this.prompt?.kind === "questions") this.reopenQuestions(this.prompt.selected);
+  }
+
+  private inboxPane(item: InboxItem): PaneId | undefined {
+    if (item.session === undefined) return undefined;
+    return this.tabs.flatMap((tab) => this.tabPanes(tab)).find((id) => this.host.paneSession(id) === item.session);
+  }
+
+  private inboxItemOf(id: PaneId): InboxItem | undefined {
+    const session = this.host.paneSession(id);
+    return session === undefined ? undefined : this.inbox?.findLast((item) => item.session === session);
+  }
+
   openQuestions(): void {
     const candidates = this.questions().flatMap((question): SwitchEntry[] => {
       const tab = this.tabs.find((candidate) => candidate.id === question.tabId);
+      if (question.inbox && !tab) return [{ kind: "tab", name: question.title, dir: "", at: question.at, question, described: { title: question.title, detail: question.inbox.detail ?? "" } }];
       if (!tab) return [];
-      return [{ kind: "tab", name: question.title, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, at: question.at, workspaceId: tab.workspaceId, question, described: { title: question.title, detail: tab.described?.title ?? tab.name } }];
+      const detail = question.inbox?.detail ?? tab.described?.title ?? tab.name;
+      return [{ kind: "tab", name: question.title, dir: tab.cwd ?? this.host.cwd(tab.layoutFocus) ?? "", tabId: tab.id, at: question.at, workspaceId: tab.workspaceId, question, described: { title: question.title, detail } }];
     });
     if (candidates.length === 0) {
       this.message = "Nothing is waiting for you";
       return;
     }
-    this.prompt = { kind: "questions", title: "Waiting for you", detail: "oldest first", text: "", candidates, matches: candidates, selected: 0 };
+    const unread = this.inbox?.filter((item) => !item.read).length ?? 0;
+    const detail = this.inbox ? `${unread} unread · oldest first` : "oldest first";
+    this.prompt = { kind: "questions", title: "Waiting for you", detail, text: "", candidates, matches: candidates, selected: 0, ...(this.inbox ? { inbox: true } : {}) };
+  }
+
+  private reopenQuestions(selected: number): void {
+    this.prompt = undefined;
+    this.openQuestions();
+    if (this.prompt) {
+      const prompt: Prompt = this.prompt;
+      prompt.selected = Math.min(selected, (prompt.matches?.length ?? 1) - 1);
+    }
+  }
+
+  private questionKey(key: InputKey, prompt: Prompt): void {
+    const verbs: Record<string, InboxVerb | "answer"> = { a: "answer", m: "done", l: "declined", u: "unread", e: "archive" };
+    const verb = verbs[key.sequence];
+    if (!verb) return;
+    const item = prompt.matches?.[prompt.selected]?.question?.inbox;
+    if (!item) {
+      this.message = "Only the inbox's rows take a, m, l, u and e";
+      return;
+    }
+    if (verb === "answer") {
+      this.prompt = undefined;
+      return this.openInboxItem(item);
+    }
+    this.handleInbox(item, verb);
+    this.reopenQuestions(prompt.selected);
+  }
+
+  private handleInbox(item: InboxItem, verb: InboxVerb, text?: string): void {
+    if (this.inbox) this.inbox = afterVerb(this.inbox, item.id, verb);
+    this.host.inboxVerb(item.id, verb, text);
+  }
+
+  private openInboxItem(item: InboxItem): void {
+    const pane = this.inboxPane(item);
+    if (pane !== undefined && (item.text !== undefined || (this.replies.get(pane)?.length ?? 0) > 0)) return this.peekAt(pane, this.tab, item);
+    if (!this.host.openInboxItem(item.id)) this.message = "komux can't open this one";
+  }
+
+  answeredInbox(id: string, text: string): void {
+    const item = this.inbox?.find((candidate) => candidate.id === id);
+    if (item) this.handleInbox(item, "done", text);
+  }
+
+  private inboxViewKey(verb: InboxVerb): void {
+    const popup = this.popup;
+    const pane = this.peekPane();
+    const item = pane === undefined ? undefined : this.inboxItemOf(pane);
+    if (!popup || !item) {
+      this.message = "This reply isn't in the inbox";
+      return;
+    }
+    this.handleInbox(item, verb);
+    this.host.destroy(popup.id);
+    this.popupExited(popup.id);
+    this.message = inboxDone[verb];
+  }
+
+  private peekPane(): PaneId | undefined {
+    const popup = this.popup;
+    return popup?.kind === "view" && popup.key?.startsWith("peek:") ? Number(popup.key.split(":")[1]) : undefined;
   }
 
   goToQuestion(question: Question): void {
+    if (question.inbox) return this.openInboxItem(question.inbox);
     const index = this.tabs.findIndex((tab) => tab.id === question.tabId);
     if (index < 0) return;
     this.active = index;
@@ -1057,29 +1161,32 @@ export class Workspace {
     this.peekAt(toast.id, this.tab);
   }
 
-  private peekAt(id: PaneId, over = this.tabOf(id)): void {
+  private peekAt(id: PaneId, over = this.tabOf(id), item = this.inboxItemOf(id)): void {
     const kept = this.replies.get(id) ?? [];
     const tab = this.tabOf(id);
-    if (kept.length === 0 || !tab || !over) return;
+    const text = item?.text ?? kept.at(-1)?.text;
+    if (text === undefined || !tab || !over) return;
     this.active = this.tabs.indexOf(over);
     for (const popup of this.popups.filter((candidate) => candidate.tabId === over.id && candidate.kind === "job")) this.popupExited(popup.id);
     this.peeking = true;
-    const key = `peek:${id}:${kept.at(-1)!.at}`;
+    const key = item ? `peek:${id}:${item.id}` : `peek:${id}:${kept.at(-1)!.at}`;
     if (!this.raisePeek(over, id, key)) {
       const title = `${this.paneNames.get(id) ?? "Claude"} · ${tab.name}`;
       const unread = kept.filter((reply) => reply.unread);
       const only = unread.length === 1 ? unread[0] : unread.length === 0 && kept.length === 1 ? kept[0] : undefined;
       const near = over === tab ? id : this.focused;
-      if (only) this.host.peekReply(id, title, only.text, key, near);
+      if (item) this.host.peekReply(id, title, text, key, near, item);
+      else if (only) this.host.peekReply(id, title, only.text, key, near);
       else this.host.pickReply(id, title, replyChoices(kept, this.now()), key, near);
     }
+    if (item && !item.read) this.handleInbox(item, "read");
     this.seeReply(id);
     this.acknowledge(id);
   }
 
   private goToReplySource(): void {
     const popup = this.popup;
-    const id = popup?.kind === "view" && popup.key?.startsWith("peek:") ? Number(popup.key.split(":")[1]) : undefined;
+    const id = this.peekPane();
     const tab = id === undefined ? undefined : this.tabOf(id);
     if (!popup || id === undefined || !tab) return;
     this.host.destroy(popup.id);
@@ -1159,7 +1266,8 @@ export class Workspace {
     }
     const binding = lookup(this.mode, key);
     if ((binding?.command.type === "dismiss-toast" || binding?.command.type === "open-toast") && this.toasts().length === 0) return false;
-    if (binding?.command.type === "reply-source" && !this.popup?.key?.startsWith("peek:")) return false;
+    if (binding?.command.type === "reply-source" && this.peekPane() === undefined) return false;
+    if (binding?.command.type === "inbox" && (!this.inbox || this.peekPane() === undefined)) return false;
     if (binding?.command.type === "pass") {
       this.mode = "normal";
       return false;
@@ -1436,6 +1544,8 @@ export class Workspace {
         return this.openSwitcher();
       case "questions":
         return this.openQuestions();
+      case "inbox":
+        return this.inboxViewKey(command.verb);
       case "focus":
         return this.moveFocus(command.direction);
       case "swap-pane": {
@@ -1965,6 +2075,7 @@ export class Workspace {
       return;
     }
     if (prompt.kind === "switch" && this.switchAction(key, prompt)) return;
+    if (prompt.inbox && !key.ctrl && !key.meta && isPrintable(key.sequence)) return this.questionKey(key, prompt);
     if (key.name === "return") {
       this.prompt = undefined;
       return this.commitPrompt(prompt, !key.meta);

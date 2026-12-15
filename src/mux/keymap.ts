@@ -28,6 +28,7 @@ export type Command =
   | { type: "context-claude" }
   | { type: "open-toast"; number: number }
   | { type: "reply-source" }
+  | { type: "inbox"; verb: "done" | "declined" | "unread" | "archive" }
   | { type: "dismiss-toast" }
   | { type: "toggle-job" }
   | { type: "toggle-drawer" }
@@ -93,6 +94,10 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["alt+shift+c", "alt+shift+C"], command: { type: "context-claude" }, name: "message Claude about this" },
       ...toastNumbers.map((number): Binding => ({ keys: [`alt+${number}`], command: { type: "open-toast", number }, ...(number === 1 ? { name: "open the top toast" } : {}) })),
       { keys: ["alt+g"], command: { type: "reply-source" }, name: "go to the Claude whose reply is open" },
+      { keys: ["alt+r"], command: { type: "inbox", verb: "done" }, name: "mark the open reply read" },
+      { keys: ["alt+l"], command: { type: "inbox", verb: "declined" }, name: "leave the open reply unanswered" },
+      { keys: ["alt+shift+u", "alt+shift+U"], command: { type: "inbox", verb: "unread" }, name: "mark the open reply unread" },
+      { keys: ["alt+shift+a", "alt+shift+A"], command: { type: "inbox", verb: "archive" }, name: "archive the open reply" },
       { keys: ["alt+x"], command: { type: "dismiss-toast" }, name: "dismiss the top toast" },
       { keys: ["alt+j"], command: { type: "toggle-job" }, name: "hide or reopen a job or question" },
       { keys: ["alt+d"], command: { type: "toggle-drawer" }, name: "shell drawer" },

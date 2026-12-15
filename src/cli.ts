@@ -92,9 +92,10 @@ Usage:
   komux hook
       Claude Code hook: reads the hook's JSON on stdin and reports the agent's state to komux.
       Permission requests become a popup in the agent's tab. Does nothing outside komux.
-  komux peek spec.json --pane ID [--list]
+  komux peek spec.json --pane ID [--list] [--item ID]
       Show an agent's reply (what Alt and a toast's number opens); a typed reply is sent to pane ID.
       With --list, the file lists the agent's replies to pick one from.
+      With --item, a sent reply also answers that item in the plugin's inbox.
   komux setup [--yes|--pick|--remove]
       List komux's Claude Code hooks, skill and rules and whether each is set up in Claude's config.
       --yes sets up what is missing, --pick chooses in a form, --remove takes them out again.
@@ -263,7 +264,7 @@ async function hookCommand(): Promise<void> {
 }
 
 async function peekCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { pane: { type: "string" }, list: { type: "boolean" } });
+  const { values, positionals } = parse(args, { pane: { type: "string" }, list: { type: "boolean" }, item: { type: "string" } });
   const [source] = positionals;
   if (!source) throw new UsageError("komux peek needs a spec file");
   const { showForm } = await import("./form/show.ts");
@@ -287,7 +288,7 @@ async function peekCommand(args: string[]): Promise<void> {
   const paneId = Number(values.pane);
   const socket = process.env.KOMUX_SOCKET;
   if (!text || !socket || !Number.isInteger(paneId)) return;
-  await sendControl(socket, { method: "agent.prompt", params: { paneId, text } }).catch(() => undefined);
+  await sendControl(socket, { method: "agent.prompt", params: { paneId, text, ...(values.item ? { inbox: values.item } : {}) } }).catch(() => undefined);
 }
 
 async function holdsReplyList(source: string): Promise<boolean> {

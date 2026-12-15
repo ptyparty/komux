@@ -195,11 +195,11 @@ describe("plugins and keys", () => {
       tray: [{ widget: "clock" }],
       keys: [{ key: "alt+m", popup: ["deal"] }],
       run: [["mine"]],
-      plugins: [{ name: "ponpoko", tray: [{ name: "ponpoko", command: ["ponpoko", "tray"] }], keys: [{ key: "alt+r", tab: ["ponpoko"] }], run: [["ponpoko", "komux"]] }],
+      plugins: [{ name: "ponpoko", tray: [{ name: "ponpoko", command: ["ponpoko", "tray"] }], keys: [{ key: "alt+y", tab: ["ponpoko"] }], run: [["ponpoko", "komux"]] }],
     });
     expect(config.run).toEqual([["mine"], ["ponpoko", "komux"]]);
     expect(config.tray.map((entry) => ("widget" in entry ? entry.widget : entry.name))).toEqual(["clock", "ponpoko"]);
-    expect(config.keys.map((binding) => binding.key)).toEqual(["alt+m", "alt+r"]);
+    expect(config.keys.map((binding) => binding.key)).toEqual(["alt+m", "alt+y"]);
     expect("plugins" in config).toBe(false);
   });
 
@@ -210,6 +210,14 @@ describe("plugins and keys", () => {
     const twice = configSchema.safeParse({ keys: [{ key: "alt+m", popup: ["a"] }], plugins: [{ name: "ponpoko", keys: [{ key: "alt+m", popup: ["b"] }] }] });
     expect(JSON.stringify(twice.error?.issues)).toContain("alt+m is already bound by the config");
     expect(configSchema.safeParse({ keys: [{ key: "alt+m" }] }).success).toBe(false);
+  });
+
+  test("one plugin can supply the inbox", () => {
+    const inbox = { stream: ["ponpoko", "inbox", "--komux"], handle: ["ponpoko", "handle"] };
+    expect(configSchema.parse({}).inbox).toBeUndefined();
+    expect(configSchema.parse({ plugins: [{ name: "other" }, { name: "ponpoko", inbox }] }).inbox).toEqual(inbox);
+    const twice = configSchema.safeParse({ plugins: [{ name: "ponpoko", inbox }, { name: "other", inbox }] });
+    expect(JSON.stringify(twice.error?.issues)).toContain("only one plugin can supply the inbox, and ponpoko already does");
   });
 
   test("plugins add their modes after the config's own", () => {

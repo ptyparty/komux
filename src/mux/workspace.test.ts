@@ -7,6 +7,7 @@ import type { KeyBinding } from "./config.ts";
 import { draftKey, resumeClaude, runsClaude, Workspace, type InputKey, type PaneHost } from "./workspace.ts";
 import type { WorkspaceRecord } from "./workspace-store.ts";
 import type { SavedReply } from "./reply-store.ts";
+import type { InboxItem, InboxVerb } from "./inbox.ts";
 
 class FakeHost implements PaneHost {
   created: [number, string | undefined][] = [];
@@ -50,8 +51,9 @@ class FakeHost implements PaneHost {
   peeked: [number, string, string][] = [];
   peekKeys: string[] = [];
   peekedOver: number[] = [];
-  peekReply(near: number, title: string, text: string, key: string, over: number): void {
+  peekReply(near: number, title: string, text: string, key: string, over: number, item?: InboxItem): void {
     this.peeked.push([near, title, text]);
+    this.peekedItems.push(item);
     this.peekKeys.push(key);
     this.peekedOver.push(over);
   }
@@ -160,6 +162,17 @@ class FakeHost implements PaneHost {
   redraw(id: number): void {
     this.redrawn.push(id);
   }
+  verbs: [string, InboxVerb, string | undefined][] = [];
+  inboxVerb(id: string, verb: InboxVerb, text?: string): void {
+    this.verbs.push([id, verb, text]);
+  }
+  openedItems: string[] = [];
+  opensItems = true;
+  openInboxItem(id: string): boolean {
+    if (this.opensItems) this.openedItems.push(id);
+    return this.opensItems;
+  }
+  peekedItems: (InboxItem | undefined)[] = [];
 }
 
 function key(spec: string): InputKey {
@@ -2795,6 +2808,105 @@ describe("replies waiting to be read", () => {
     press(workspace, "alt+q", "return");
     expect(workspace.tab).toBe(home);
     expect(host.peeked.at(-1)?.[2]).toBe("**Built it.**\nDetails follow.");
+  });
+});
+
+describe("a plugin's inbox", () => {
+  const item = (fields: Partial<InboxItem> & { id: string }): InboxItem => ({ title: "Claude replied: Built it", at: 10, read: false, answerNeeded: false, ...fields });
+  const withClaude = () => {
+    const clock = { now: 0 };
+    const host = new FakeHost();
+    const workspace = new Workspace(host, "/home", undefined, () => clock.now);
+    const claude = workspace.focused;
+    host.sessions.set(claude, "s1");
+    press(workspace, "ctrl+space", "w", "c");
+    const elsewhere = workspace.tab;
+    return { clock, host, workspace, claude, elsewhere };
+  };
+
+  test("takes the place of komux's unread replies on Alt q and in the count, read or not", () => {
+    const { host, workspace, claude } = withClaude();
+    workspace.setAgentState(claude, "working");
+    workspace.setAgentState(claude, "done", "A reply komux kept");
+    workspace.setInbox([item({ id: "r1", session: "s1" }), item({ id: "r2", title: "Merge #12", at: 20, read: true, detail: "sc-1 › pr 12" })]);
+    expect(workspace.questions().map((question) => question.title)).toEqual(["Claude replied: Built it", "Merge #12"]);
+    press(workspace, "alt+q");
+    expect(workspace.prompt?.detail).toBe("1 unread · oldest first");
+    expect(workspace.prompt?.matches?.map((entry) => `${entry.name} · ${entry.described?.detail}`)).toEqual(["Claude replied: Built it · Tab #1", "Merge #12 · sc-1 › pr 12"]);
+    press(workspace, "escape");
+    workspace.setInbox(undefined);
+    expect(workspace.questions().map((question) => question.title)).toEqual(["Claude replied: A reply komux kept"]);
+    expect(host.verbs).toEqual([]);
+  });
+
+  test("Enter opens a Claude's reply over the current workspace and reads it; one komux can't show goes to the plugin", () => {
+    const { host, workspace, claude, elsewhere } = withClaude();
+    workspace.setInbox([item({ id: "r1", session: "s1", text: "Built it.", answerNeeded: true }), item({ id: "p1", title: "Merge #12", at: 20 })]);
+    press(workspace, "alt+q", "return");
+    expect(workspace.tab).toBe(elsewhere);
+    expect(host.peeked.at(-1)).toEqual([claude, "Claude · Tab #1", "Built it."]);
+    expect(host.peekedItems.at(-1)?.id).toBe("r1");
+    expect(host.verbs).toEqual([["r1", "read", undefined]]);
+    expect(workspace.inbox?.[0]?.read).toBe(true);
+    press(workspace, "alt+q", "down", "return");
+    expect(host.openedItems).toEqual(["p1"]);
+  });
+
+  test("letters on Alt q handle the selected row instead of filtering", () => {
+    const { host, workspace } = withClaude();
+    workspace.setInbox([item({ id: "r1", session: "s1" }), item({ id: "r2", at: 20, read: true }), item({ id: "r3", at: 30 })]);
+    press(workspace, "alt+q", "down", "u");
+    expect(workspace.prompt?.text).toBe("");
+    expect(workspace.prompt?.detail).toBe("3 unread · oldest first");
+    press(workspace, "m");
+    expect(workspace.prompt?.matches?.map((entry) => entry.question?.inbox?.id)).toEqual(["r1", "r3"]);
+    expect(workspace.prompt?.selected).toBe(1);
+    press(workspace, "l", "e");
+    expect(host.verbs).toEqual([
+      ["r2", "unread", undefined],
+      ["r2", "done", undefined],
+      ["r3", "declined", undefined],
+      ["r1", "archive", undefined],
+    ]);
+    expect(workspace.prompt).toBeUndefined();
+    expect(workspace.message).toBe("Nothing is waiting for you");
+  });
+
+  test("a permission prompt on Alt q doesn't take the inbox's letters", () => {
+    const { host, workspace, claude } = withClaude();
+    workspace.setInbox([item({ id: "r1", session: "s1", at: 50 })]);
+    workspace.openPopup(workspace.reservePaneId(), "Allow Bash?", claude);
+    press(workspace, "alt+q", "m");
+    expect(workspace.message).toBe("Only the inbox's rows take a, m, l, u and e");
+    expect(host.verbs).toEqual([]);
+  });
+
+  test("keys over an open reply handle its item and close it, and reach the program when no reply is open", () => {
+    const { host, workspace, claude } = withClaude();
+    workspace.setAgentState(claude, "working");
+    workspace.setAgentState(claude, "done", "Built it.");
+    workspace.setInbox([item({ id: "r1", session: "s1" })]);
+    expect(press(workspace, "alt+r")).toEqual([false]);
+    press(workspace, "alt+1");
+    expect(host.peekKeys.at(-1)).toBe(`peek:${claude}:r1`);
+    expect(host.verbs).toEqual([["r1", "read", undefined]]);
+    workspace.openViewPopup(70, "peek", workspace.focused, undefined, host.peekKeys.at(-1));
+    press(workspace, "alt+shift+U");
+    expect(host.verbs.at(-1)).toEqual(["r1", "unread", undefined]);
+    expect(host.destroyed).toContain(70);
+    expect(workspace.message).toBe("Marked it unread");
+    workspace.openViewPopup(71, "peek", workspace.focused, undefined, host.peekKeys.at(-1));
+    press(workspace, "alt+r");
+    expect(host.verbs.at(-1)).toEqual(["r1", "done", undefined]);
+    expect(workspace.inbox).toEqual([]);
+  });
+
+  test("a reply sent from the reply view answers its item", () => {
+    const { host, workspace } = withClaude();
+    workspace.setInbox([item({ id: "r1", session: "s1", answerNeeded: true })]);
+    workspace.answeredInbox("r1", "Yes, the list page too");
+    workspace.answeredInbox("gone", "nothing to answer");
+    expect(host.verbs).toEqual([["r1", "done", "Yes, the list page too"]]);
   });
 });
 

@@ -24,6 +24,7 @@ import { deliver, draftSocketPath, sendLine } from "../claude/inbox.ts";
 import { bracketedPaste, peekSpec, promptRoute } from "./peek.ts";
 import { theme } from "./theme.ts";
 import { Helpers } from "./helpers.ts";
+import { InboxFeed, type InboxItem } from "./inbox.ts";
 import { Tray, trayWidgets } from "./tray.ts";
 import { MuxView } from "./view.ts";
 import { commandPopupKey, draftKey, Workspace, type PaneHost, type PopupSize } from "./workspace.ts";
@@ -234,12 +235,12 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     }));
   };
 
-  const openPeek = (near: PaneId, over: PaneId, title: string, spec: unknown, key: string, list = false) => {
+  const openPeek = (near: PaneId, over: PaneId, title: string, spec: unknown, key: string, list = false, item?: InboxItem) => {
     const tabId = workspace.tabOf(over)?.id;
     if (tabId === undefined) return;
     const file = join(tabDirs.tabDir(tabId), `peek-${near}.json`);
     void Bun.write(file, JSON.stringify(spec)).then(() => {
-      openViewPopup(over, [...selfCommand(), "peek", file, "--pane", String(near), ...(list ? ["--list"] : [])], title, { width: 80, height: 80 }, true, key);
+      openViewPopup(over, [...selfCommand(), "peek", file, "--pane", String(near), ...(list ? ["--list"] : []), ...(item ? ["--item", item.id] : [])], title, { width: 80, height: 80 }, true, key);
       refresh();
     });
   };
@@ -252,6 +253,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
   let pendingContext: ContextRequest | undefined;
   const workspaceStore = new WorkspaceStore();
   const replyStore = new ReplyStore();
+  let inbox: InboxFeed | undefined;
   const keyless = new Set<string>();
 
   const host: PaneHost = {
@@ -267,7 +269,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     },
     runningCommand: (id) => runningCommands.get(id)?.commandLine,
     shellCommand: (text) => [process.env.SHELL ?? "/bin/sh", "-c", text],
-    peekReply: (near, title, text, key, over) => openPeek(near, over, title, peekSpec(title, text), key),
+    peekReply: (near, title, text, key, over, item) => openPeek(near, over, title, peekSpec(title, text, item), key, false, item),
     pickReply: (near, title, choices, key, over) => openPeek(near, over, title, { title, replies: choices }, key, true),
     composeClaude: (near, candidates, context) => {
       const target = composeTarget(near, candidates);
@@ -379,6 +381,8 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
       openViewPopup(near, binding.popup!, binding.name ?? binding.popup![0]!, size, false, key);
     },
     redraw: (id) => panes.get(id)?.redraw(),
+    inboxVerb: (id, verb, text) => inbox?.handle(id, verb, text),
+    openInboxItem: (id) => inbox?.open(id) ?? false,
   };
 
   const conversations = new ConversationTitles(() => refresh());
@@ -484,6 +488,13 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
   tray.start();
   const helpers = new Helpers(options.config.run, { ...paneEnv, ...(options.eventSocket ? { KOMUX_EVENTS_SOCKET: options.eventSocket } : {}) });
   helpers.start();
+  inbox = options.config.inbox
+    ? new InboxFeed(options.config.inbox, paneEnv, () => {
+        workspace.setInbox(inbox?.items);
+        refresh();
+      })
+    : undefined;
+  inbox?.start();
 
   renderer.on("focused_renderable", (renderable: unknown) => {
     const pane = [...panes.values()].find((candidate) => candidate.owns(renderable));
@@ -516,6 +527,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     clearInterval(titles);
     tray.stop();
     helpers.stop();
+    inbox?.stop();
     events?.stop();
     workspace.snapshot();
     workspaceStore.flush();
@@ -785,7 +797,7 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           return message ? { ok: false, error: message } : { ok: true };
         }
         case "agent.prompt": {
-          const { paneId, text } = request.params;
+          const { paneId, text, inbox: answering } = request.params;
           const pane = panes.get(paneId);
           if (!pane) return { ok: false, error: `no pane ${paneId}` };
           const socket = nativeClaudes.get(paneId);
@@ -799,6 +811,10 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           else {
             pane.type(bracketedPaste(text));
             setTimeout(() => pane.type("\r"), 100);
+          }
+          if (answering) {
+            workspace.answeredInbox(answering, text);
+            refresh();
           }
           return { ok: true };
         }

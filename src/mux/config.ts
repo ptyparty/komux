@@ -6,6 +6,7 @@ import { z } from "zod";
 import { leaf, type LayoutNode, type PaneId } from "./layout.ts";
 import { expandHome, type Project } from "./projects.ts";
 import { keymap } from "./keymap.ts";
+import { inboxSource } from "./inbox.ts";
 import { defaultTray, trayEntry, type TrayEntry } from "./tray.ts";
 
 export type PaneSpec = { command?: string[]; name?: string; focus?: boolean; cwd?: string };
@@ -117,6 +118,7 @@ const plugin = z
     keys: z.array(keyBinding).default([]).describe("Key bindings added after the config's own"),
     modes: z.array(keyMode).default([]).describe("Ctrl Space modes added after the config's own"),
     run: z.array(z.array(z.string()).min(1)).default([]).describe("Helper programs komux runs for the session's life, restarting any that exit"),
+    inbox: inboxSource.optional().describe("An inbox komux shows on Alt q in place of its own unread replies, with keys to handle each item"),
   })
   .strict();
 
@@ -190,6 +192,8 @@ export const configSchema = z
     };
     config.modes.forEach((mode, index) => checkMode(mode, ["modes", index], "the config"));
     config.plugins.forEach((entry, index) => entry.modes.forEach((mode, at) => checkMode(mode, ["plugins", index, "modes", at], entry.name ?? `plugin ${index + 1}`)));
+    const inboxes = config.plugins.flatMap((entry, index) => (entry.inbox ? [index] : []));
+    for (const index of inboxes.slice(1)) ctx.addIssue({ code: "custom", path: ["plugins", index, "inbox"], message: `only one plugin can supply the inbox, and ${config.plugins[inboxes[0]!]!.name ?? `plugin ${inboxes[0]! + 1}`} already does` });
   })
   .transform(({ plugins, ...config }) => ({
     ...config,
@@ -197,6 +201,7 @@ export const configSchema = z
     keys: [...config.keys, ...plugins.flatMap((entry) => entry.keys)],
     modes: [...config.modes, ...plugins.flatMap((entry) => entry.modes)],
     run: [...config.run, ...plugins.flatMap((entry) => entry.run)],
+    inbox: plugins.find((entry) => entry.inbox)?.inbox,
   }));
 
 export type Config = z.infer<typeof configSchema>;

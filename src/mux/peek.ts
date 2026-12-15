@@ -1,14 +1,20 @@
 import type { FormSpec } from "../form/schema.ts";
 import { age } from "../claude/sessions.ts";
 import { firstLine } from "./fit.ts";
+import type { InboxItem } from "./inbox.ts";
 import type { AgentState, Reply } from "./workspace.ts";
 
 const goHint = "Alt g goes to this Claude";
 
-export function peekSpec(title: string, text: string): FormSpec {
+export function inboxHint(item: InboxItem): string {
+  const handle = item.answerNeeded ? ["Ctrl+s answers", "Alt l leaves it unanswered"] : ["Alt r marks it read"];
+  return [goHint, ...handle, "Alt U marks it unread", "Alt A archives it"].join(" · ");
+}
+
+export function peekSpec(title: string, text: string, item?: InboxItem): FormSpec {
   return {
     title,
-    description: goHint,
+    description: item ? inboxHint(item) : goHint,
     elements: [
       { type: "markdown", text },
       { type: "text", id: "reply", label: "Reply", multiline: true, placeholder: "Ctrl+s sends · Esc closes" },
