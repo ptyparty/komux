@@ -20,88 +20,40 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("AskStore", () => {
   test("a new ask is pending and keeps its spec", async () => {
-    const meta = await store.create(spec, "zellij");
-    expect(meta).toMatchObject({ title: "Pick", host: "zellij" });
+    const meta = await store.create(spec);
+    expect(meta).toMatchObject({ title: "Pick" });
     expect(await store.status(meta.id)).toEqual({ status: "pending" });
     expect(await store.spec(meta.id)).toEqual(spec);
-    expect((await store.pending()).map((pending) => pending.id)).toEqual([meta.id]);
   });
 
   test("the first completion wins", async () => {
-    const { id } = await store.create(spec, "none");
+    const { id } = await store.create(spec);
     expect(await store.complete(id, { status: "submitted", values: { ok: true } })).toBe(true);
     expect(await store.complete(id, { status: "cancelled" })).toBe(false);
     expect(await store.status(id)).toEqual({ status: "submitted", values: { ok: true } });
-    expect(await store.pending()).toEqual([]);
   });
 
   test("wait returns once the ask is answered", async () => {
-    const { id } = await store.create(spec, "none");
+    const { id } = await store.create(spec);
     setTimeout(() => store.complete(id, { status: "cancelled" }), 50);
     expect(await store.wait(id, 2000, 10)).toEqual({ status: "cancelled" });
   });
 
-  test("results the asking pane has not seen are handed over once", async () => {
-    const owner = { socket: "/run/komux.sock", paneId: 3 };
-    const answered = await store.create(spec, "komux", owner);
-    await Bun.sleep(2);
-    const dismissed = await store.create(spec, "komux", owner);
-    const waitedOn = await store.create(spec, "komux", owner);
-    const open = await store.create(spec, "komux", owner);
-    const elsewhere = await store.create(spec, "komux", { socket: owner.socket, paneId: 4 });
-    for (const meta of [answered, waitedOn, elsewhere]) await store.complete(meta.id, { status: "submitted", values: { ok: true } });
-    await store.complete(dismissed.id, { status: "cancelled" });
-    await store.wait(waitedOn.id, 0);
-    const unseen = await store.claimUnseen(owner);
-    expect(unseen.map(({ meta, result }) => [meta.id, result.status])).toEqual([
-      [answered.id, "submitted"],
-      [dismissed.id, "cancelled"],
-    ]);
-    expect(await store.claimUnseen(owner)).toEqual([]);
-    expect(await store.status(open.id)).toEqual({ status: "pending" });
-  });
-
-  test("results left out of a claim stay unseen for the next one", async () => {
-    const owner = { socket: "/run/komux.sock", paneId: 5 };
-    const later = await store.create(spec, "komux", owner);
-    await store.complete(later.id, { status: "deferred" });
-    expect(await store.claimUnseen(owner, (result) => result.status !== "deferred")).toEqual([]);
-    expect((await store.claimUnseen(owner)).map(({ meta }) => meta.id)).toEqual([later.id]);
-  });
-
-  test("results from an earlier run of the session stay with it", async () => {
-    const before = await store.create(spec, "komux", { socket: "/run/komux.sock", paneId: 3, server: "first" });
-    await store.complete(before.id, { status: "submitted", values: {} });
-    expect(await store.claimUnseen({ socket: "/run/komux.sock", paneId: 3, server: "second" })).toEqual([]);
-  });
-
-  test("skips asks it cannot read", async () => {
-    const owner = { socket: "/run/komux.sock", paneId: 3 };
-    const broken = await store.create(spec, "komux", owner);
-    const fine = await store.create(spec, "komux", owner);
-    await Bun.write(join(root, broken.id, "meta.json"), "{");
-    await store.complete(fine.id, { status: "cancelled" });
-    expect((await store.claimUnseen(owner)).map(({ meta }) => meta.id)).toEqual([fine.id]);
-    expect((await store.pending()).map((meta) => meta.id)).toEqual([]);
-  });
-
   test("wait gives up after the timeout", async () => {
-    const { id } = await store.create(spec, "none");
+    const { id } = await store.create(spec);
     const started = Date.now();
     expect(await store.wait(id, 60, 10)).toEqual({ status: "pending" });
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
-  test("settled stops polling once its signal is aborted, and leaves the result unseen", async () => {
-    const owner = { socket: "/run/komux.sock", paneId: 3 };
-    const { id } = await store.create(spec, "none", owner);
+  test("settled stops polling once its signal is aborted", async () => {
+    const { id } = await store.create(spec);
     const stop = new AbortController();
     const settled = store.settled(id, { pollMs: 10, signal: stop.signal });
     stop.abort();
     expect(await settled).toEqual({ status: "pending" });
     await store.complete(id, { status: "cancelled" });
     expect(await store.settled(id)).toEqual({ status: "cancelled" });
-    expect((await store.claimUnseen(owner)).map(({ meta }) => meta.id)).toEqual([id]);
   });
 
   test("unknown or malformed ids are rejected", async () => {
@@ -110,15 +62,15 @@ describe("AskStore", () => {
   });
 
   test("asks older than a day are pruned when a new one is created", async () => {
-    const old = await store.create(spec, "none");
+    const old = await store.create(spec);
     const dayAgo = (Date.now() - 25 * 60 * 60 * 1000) / 1000;
     utimesSync(join(root, old.id), dayAgo, dayAgo);
-    await store.create(spec, "none");
+    await store.create(spec);
     await expect(store.status(old.id)).rejects.toThrow(UnknownAskError);
   });
 
   test("remove deletes an ask", async () => {
-    const { id } = await store.create(spec, "none");
+    const { id } = await store.create(spec);
     store.remove(id);
     await expect(store.status(id)).rejects.toThrow(UnknownAskError);
   });

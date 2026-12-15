@@ -2,7 +2,7 @@
 
 <h1 align="center">komux</h1>
 
-A terminal multiplexer that agents can drive. Phase 1 is the agent forms layer: an agent asks the user questions, a form pops up in their terminal, and the answers come back as JSON. The form opens as a popup when the agent runs inside komux, or in a zellij floating pane or a tmux popup.
+A terminal multiplexer that agents can drive. Agents run their commands as jobs you can watch, their replies and questions reach you as toasts and popups, and with ponpoko their forms wait in an inbox until komux draws them for you.
 
 ![komux running quoll, remax and a docked native Claude that asks a question through a popup](docs/komux.gif)
 
@@ -41,18 +41,13 @@ brew install iterm2
 
 ```bash
 komux form examples/deploy.json                   # try a form in this terminal
-komux ask examples/deploy.json --wait             # pop it up for the user and wait
-komux ask spec.json                               # pop it up and return an id
-komux wait <id> --timeout 50                      # collect the answer later
-komux open <id>                                   # show a pending ask's form, e.g. one asked with no host
-komux pending                                     # list unanswered asks
 komux schema                                      # JSON Schema for form specs
 komux mcp                                         # MCP server on stdio
 ```
 
 Run `komux --help` for every option, and `komux schema` for the form spec.
 
-Agents no longer ask forms through komux: the `ask` and `wait` MCP tools and the `komux-ask` skill are gone. With ponpoko, an agent asks through ponpoko's `ask` tool, which takes the same form spec. The form waits in ponpoko's inbox, and komux draws it when you answer it from Alt q. Without ponpoko, agents ask in chat, and Claude's own questions and permission prompts still open as komux popups.
+Agents don't ask forms through komux itself. With ponpoko, an agent asks through ponpoko's `ask` tool, which takes this form spec. The form waits in ponpoko's inbox, and komux draws it when you answer it from Alt q. Without ponpoko, agents ask in chat, and Claude's own questions, plans and permission prompts still open as komux popups.
 
 ### Keys in a form
 
@@ -403,12 +398,6 @@ With the hooks in place:
 - **Sessions:** with `SessionStart` (no matcher) also pointed at the hook, komux knows which conversation each pane holds as soon as it starts. Without it, a pane's conversation is known from its first prompt. `komux claude` uses this to send you to a conversation that is already open.
 - **Background commands as jobs:** with a `PreToolUse` hook on `Bash` (matcher `AskUserQuestion|Bash` covers both), commands Claude runs in the background, such as dev servers and watchers, run as jobs in the agent's tab, named after Claude's description of them. The job starts in the directory and environment of Claude's shell. Claude still reads its output and can stop it; stopping one closes its job. Permission rules and prompts see the command wrapped in `komux job run`, so the komux popup offers no "Always allow" for it. A command listed as long-lived in `agentJobs` instead starts as a job that doesn't belong to Claude's tool call: the call returns at once with the job's name, and the job keeps running when Claude's background-task time limit passes or Claude exits.
 - **Commands that must be jobs:** list them in the config's `agentJobs`, such as `["scripts/build", { command: "scripts/up", longLived: true }]`. When an agent runs one in the foreground or with `--detach`, the hook refuses and tells it to run the command in the background, so it becomes a job. A second run while one is still going in the tab is refused too. Only commands in command position count, so `cat scripts/up` is fine. Mark stacks and servers `longLived` so they outlive the agent, as above; the `komux-jobs` rule tells agents to wait on them with `komux job wait`.
-
-- **Waking on answers:** a second `Stop` hook running `komux hook --wake` with `"async": true, "asyncRewake": true` waits, in the background, for forms the agent opened and left pending. When you answer or dismiss one, Claude wakes up with the answer instead of waiting for your next prompt.
-
-```json
-{ "type": "command", "command": "/home/you/.bun/bin/bun /home/you/.bun/bin/komux hook --wake", "async": true, "asyncRewake": true, "timeout": 86400 }
-```
 
 Outside komux, `komux hook` exits at once and does nothing.
 

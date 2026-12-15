@@ -6,7 +6,7 @@ import { popupHider } from "../ask/ask.ts";
 import { AskStore } from "../ask/store.ts";
 import { decidePermission } from "../claude/permissions.ts";
 import { serveControl, type ControlRequest } from "../mux/control.ts";
-import { backgroundAsJob, sessionForEvent, waitForAnswers, permissionDecision, permissionForm, planDecision, planForm, questionAnswers, questionForm, runHook, stateForEvent, unseenNotice, type ClaudeQuestion, type PermissionInput } from "./hook.ts";
+import { backgroundAsJob, sessionForEvent, permissionDecision, permissionForm, planDecision, planForm, questionAnswers, questionForm, runHook, stateForEvent, type ClaudeQuestion, type PermissionInput } from "./hook.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "komux-hook-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -153,41 +153,6 @@ describe("komux hook", () => {
     expect(requests).toEqual([{ method: "agent.state", params: { paneId: 7, state: "done", turn: "end" } }]);
   });
 
-  test("the wake hook waits for the pane's open form and returns its answer once", async () => {
-    const env = { KOMUX_SOCKET: join(dir, "wake.sock"), KOMUX_PANE_ID: "5" };
-    const store = new AskStore(join(dir, "wake-asks"));
-    expect(await waitForAnswers(env, {}, store, 5)).toBeUndefined();
-    const ask = await store.create({ title: "Deploy?", elements: [] }, "komux", { socket: env.KOMUX_SOCKET, paneId: 5 });
-    await store.create({ title: "Elsewhere", elements: [] }, "komux", { socket: env.KOMUX_SOCKET, paneId: 6 });
-    const woken = waitForAnswers(env, {}, store, 5);
-    await Bun.sleep(20);
-    await store.complete(ask.id, { status: "submitted", values: { go: true } });
-    expect(await woken).toContain(`"Deploy?" (${ask.id}) was answered: {"go":true}`);
-    expect(await waitForAnswers(env, {}, store, 5)).toBeUndefined();
-    expect(await waitForAnswers({}, {}, store, 5)).toBeUndefined();
-  });
-
-  test("a prompt tells the agent about forms closed while it was not waiting", async () => {
-    const env = { KOMUX_SOCKET: join(dir, "missing.sock"), KOMUX_PANE_ID: "9", KOMUX_STATE_DIR: join(dir, "notice-state") };
-    const previous = process.env.KOMUX_STATE_DIR;
-    process.env.KOMUX_STATE_DIR = env.KOMUX_STATE_DIR;
-    try {
-      const store = new AskStore();
-      const owner = { socket: env.KOMUX_SOCKET, paneId: 9 };
-      const dismissed = await store.create({ title: "Which branch?", elements: [] }, "komux", owner);
-      const answered = await store.create({ title: "Ship it?", elements: [] }, "komux", owner);
-      await store.complete(dismissed.id, { status: "cancelled" });
-      await store.complete(answered.id, { status: "submitted", values: { ship: true } });
-      const prompt = JSON.stringify({ hook_event_name: "UserPromptSubmit" });
-      const context = JSON.parse((await runHook(prompt, env))!).hookSpecificOutput.additionalContext;
-      expect(context).toContain(`"Which branch?" (${dismissed.id}) was dismissed`);
-      expect(context).toContain(`"Ship it?" (${answered.id}) was answered: {"ship":true}`);
-      expect(await runHook(prompt, env)).toBeUndefined();
-    } finally {
-      restore("KOMUX_STATE_DIR", previous);
-    }
-  });
-
   test("does nothing outside komux", async () => {
     expect(await runHook(JSON.stringify({ hook_event_name: "Stop" }), {})).toBeUndefined();
   });
@@ -195,14 +160,12 @@ describe("komux hook", () => {
   test("reports state changes and answers permission requests through a popup", async () => {
     const socket = join(dir, "control.sock");
     const requests: ControlRequest[] = [];
-    const owners: unknown[] = [];
     const server = serveControl(socket, async (request) => {
       requests.push(request);
       if (request.method === "popup.open") {
         const command = request.params.command;
         const askId = command[command.indexOf("--ask") + 1]!;
         const store = new AskStore(command[command.indexOf("--asks-dir") + 1]!);
-        owners.push((await store.meta(askId)).owner);
         setTimeout(() => store.complete(askId, { status: "submitted", values: { decision: "deny", reason: "not now" } }), 20);
       }
       return { ok: true };
@@ -225,7 +188,6 @@ describe("komux hook", () => {
     expect(requests.map((request) => request.method)).toEqual(["agent.state", "agent.state", "popup.open", "agent.state"]);
     expect(requests[0]).toEqual({ method: "agent.state", params: { paneId: 7, state: "working", turn: "prompt" } });
     expect(requests[2]).toMatchObject({ params: { title: "Allow Bash?", paneId: 7 } });
-    expect(owners).toEqual([undefined]);
   });
 
   test("Esc on a Claude popup hides it, and an answer given after that still reaches Claude", async () => {
@@ -315,14 +277,5 @@ describe("komux hook", () => {
     } finally {
       server.stop();
     }
-  });
-});
-
-describe("unseenNotice", () => {
-  test("tells Claude a put-off form should not be asked again now", () => {
-    const meta = { id: "a-00000000", title: "Deploy", createdAt: "", host: "komux" };
-    const notice = unseenNotice([{ meta, result: { status: "deferred", reason: "busy" } }, { meta, result: { status: "cancelled" } }]);
-    expect(notice).toContain(`"Deploy" (a-00000000) was put off: the user will answer later ("busy"). Don't ask it again now.`);
-    expect(notice).toContain("was dismissed without an answer");
   });
 });

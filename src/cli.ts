@@ -2,12 +2,12 @@
 import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { AlreadyAnsweredError, answer, ask, askOwner, reopen } from "./ask/ask.ts";
-import { HostLaunchError, hostNames, shellQuote, type HostName } from "./ask/hosts.ts";
+import { answer } from "./ask/ask.ts";
+import { HostLaunchError, shellQuote } from "./ask/hosts.ts";
 import { AskStore, UnknownAskError } from "./ask/store.ts";
 import { UnsafeDirectoryError } from "./private-dir.ts";
 import { formSpec, parseFormSpec, type FormSpec } from "./form/schema.ts";
-import { runHook, waitForAnswers } from "./hooks/hook.ts";
+import { runHook } from "./hooks/hook.ts";
 import { isUnknownMethod, sendControl } from "./mux/control.ts";
 import { formAnswer } from "./mux/inbox.ts";
 import { formatDuration, JobLogLines, parseDuration, waitForLine, type JobProgress } from "./mux/job-wait.ts";
@@ -72,15 +72,6 @@ Usage:
       List scripts and their status.
   komux script types
       Print the TypeScript declarations of what a script can use.
-  komux ask [spec.json|-] [--wait] [--timeout SECONDS] [--host auto|komux|zellij|tmux|none]
-      Open a form for the user and print {"id", "host", "message", "status", ...}.
-      With --wait, block until the user answers (or the timeout passes); killing it withdraws the form.
-  komux wait ID [--timeout SECONDS]
-      Print the ask's result, waiting for it if necessary. Without --timeout, waits forever.
-  komux open ID [--host ...]
-      Show a pending ask's form, for example when no host was detected when it was asked.
-  komux pending
-      List asks that have not been answered.
   komux form spec.json
       Show a form in this terminal and print the result.
   komux form spec.json --item ID
@@ -105,11 +96,8 @@ Usage:
       Skills and rules are links into this checkout, so they follow it as it updates.
   komux hooks [--install]
       List the Claude Code hooks komux needs that are missing from your settings, or add them.
-  komux hook --wake
-      Claude Code Stop hook to run with asyncRewake: waits until a form this pane opened is answered
-      or dismissed, then exits 2 with the answer so Claude wakes up and reads it.
 
-Results are JSON: {"status":"submitted","values":{...}}, {"status":"cancelled"}, {"status":"deferred","reason"?:"..."}, or {"status":"pending"}.`;
+Agents ask forms through ponpoko, whose inbox komux draws them from.`;
 
 class UsageError extends Error {}
 
@@ -118,14 +106,6 @@ class OldServerError extends SessionError {}
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   switch (command) {
-    case "ask":
-      return askCommand(rest);
-    case "wait":
-      return waitCommand(rest);
-    case "open":
-      return openCommand(rest);
-    case "pending":
-      return print(await new AskStore().pending());
     case "form":
       return formCommand(rest);
     case "schema":
@@ -139,7 +119,7 @@ async function main(argv: string[]): Promise<void> {
     case "setup":
       return setupCommand(rest);
     case "hook":
-      return rest[0] === "--wake" ? wakeCommand() : hookCommand();
+      return rest[0] === "--wake" ? process.exit(0) : hookCommand();
     case undefined:
       return (await import("./mux/session/client.ts")).attachSession(defaultSessionName);
     case "attach":
@@ -168,42 +148,6 @@ async function main(argv: string[]): Promise<void> {
     default:
       throw new UsageError(`unknown command ${command}`);
   }
-}
-
-async function askCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, {
-    wait: { type: "boolean", default: false },
-    timeout: { type: "string" },
-    host: { type: "string", default: "auto" },
-  });
-  const spec = await readSpec(positionals[0] ?? "-");
-  const waitMs = values.wait ? timeoutMs(values.timeout) : 0;
-  const withdraw = new AbortController();
-  let caught: "SIGTERM" | "SIGINT" | "SIGHUP" | undefined;
-  if (values.wait) {
-    for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-      process.on(signal, () => {
-        caught = signal;
-        withdraw.abort();
-      });
-    }
-  }
-  const outcome = await ask(new AskStore(), spec, hostOption(values.host), waitMs, { owner: askOwner(process.env), signal: withdraw.signal });
-  print({ id: outcome.id, host: outcome.launch.host, message: outcome.launch.message, ...outcome.status });
-  if (caught) process.exit(128 + constants.signals[caught]);
-}
-
-async function waitCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { timeout: { type: "string" } });
-  const id = requireId(positionals);
-  print({ id, ...(await new AskStore().wait(id, timeoutMs(values.timeout))) });
-}
-
-async function openCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { host: { type: "string", default: "auto" } });
-  const id = requireId(positionals);
-  const launch = await reopen(new AskStore(), id, hostOption(values.host));
-  print({ id, host: launch.host, message: launch.message });
 }
 
 async function formCommand(args: string[]): Promise<void> {
@@ -247,11 +191,6 @@ function timeoutMs(seconds: string | undefined): number {
   const parsed = Number(seconds);
   if (!Number.isFinite(parsed) || parsed < 0) throw new UsageError(`--timeout must be a number of seconds, got ${seconds}`);
   return parsed * 1000;
-}
-
-function hostOption(host: string | boolean | undefined): HostName {
-  if (!hostNames.includes(host as HostName)) throw new UsageError(`--host must be one of ${hostNames.join(", ")}`);
-  return host as HostName;
 }
 
 function requireId(positionals: string[]): string {
@@ -389,17 +328,6 @@ async function hooksCommand(args: string[]): Promise<void> {
   }
   const backup = await setup.writeSettings(path, setup.installHooks(settings, [local], setup.defaultHookCommand()));
   console.log(`Installed ${missing.length} komux hooks in ${path}${backup ? `; the old file is at ${backup}` : ""}`);
-}
-
-async function wakeCommand(): Promise<void> {
-  let input = {};
-  try {
-    input = JSON.parse(await Bun.stdin.text());
-  } catch {}
-  const notice = await waitForAnswers(process.env, input).catch(() => undefined);
-  if (!notice) process.exit(0);
-  console.error(notice);
-  process.exit(2);
 }
 
 async function newClaudeCommand(args: string[]): Promise<void> {
@@ -719,7 +647,7 @@ function requireName(args: string[]): string {
 }
 
 function isReportable(error: unknown): error is Error {
-  return [UnknownAskError, HostLaunchError, AlreadyAnsweredError, UnsafeDirectoryError, SessionError, UnknownScriptError, ScriptLaunchError].some((type) => error instanceof type);
+  return [UnknownAskError, HostLaunchError, UnsafeDirectoryError, SessionError, UnknownScriptError, ScriptLaunchError].some((type) => error instanceof type);
 }
 
 function print(value: unknown): void {

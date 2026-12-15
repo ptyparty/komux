@@ -1,25 +1,21 @@
 import { resolveImagePaths, type FormSpec } from "../form/schema.ts";
 import { sendControl } from "../mux/control.ts";
-import { launchForm, resolveHost, type HostName, type Launch } from "./hosts.ts";
+import { launchForm } from "./hosts.ts";
 import type { AskOwner, AskStatus, AskStore } from "./store.ts";
 
-export class AlreadyAnsweredError extends Error {}
+export type AskOutcome = { id: string; status: AskStatus };
 
-export type AskOutcome = { id: string; launch: Launch; status: AskStatus };
+export type AskOptions = { signal?: AbortSignal };
 
-export type AskOptions = { owner?: AskOwner; signal?: AbortSignal };
-
-export async function ask(store: AskStore, spec: FormSpec, host: HostName, waitMs: number, options: AskOptions = { owner: askOwner(process.env) }): Promise<AskOutcome> {
-  const resolved = resolveHost(host);
-  const meta = await store.create(resolveImagePaths(spec, process.cwd()), resolved, options.owner);
+export async function ask(store: AskStore, spec: FormSpec, waitMs: number, options: AskOptions = {}): Promise<AskOutcome> {
+  const meta = await store.create(resolveImagePaths(spec, process.cwd()));
   if (options.signal?.aborted) {
     const status: AskStatus = { status: "cancelled" };
     await store.complete(meta.id, status);
-    return { id: meta.id, launch: { host: resolved, message: "Withdrawn before it was shown" }, status };
+    return { id: meta.id, status };
   }
-  let launch: Launch;
   try {
-    launch = await launchForm(resolved, meta.id, spec.title, store.root);
+    await launchForm(meta.id, spec.title, store.root);
   } catch (error) {
     store.remove(meta.id);
     throw error;
@@ -28,7 +24,7 @@ export async function ask(store: AskStore, spec: FormSpec, host: HostName, waitM
   if (options.signal?.aborted) cancel();
   else options.signal?.addEventListener("abort", cancel, { once: true });
   try {
-    return { id: meta.id, launch, status: await store.wait(meta.id, waitMs) };
+    return { id: meta.id, status: await store.wait(meta.id, waitMs) };
   } finally {
     options.signal?.removeEventListener("abort", cancel);
   }
@@ -38,13 +34,6 @@ export function askOwner(env: Record<string, string | undefined>): AskOwner | un
   const paneId = Number(env.KOMUX_PANE_ID);
   if (!env.KOMUX_SOCKET || !env.KOMUX_PANE_ID || !Number.isInteger(paneId)) return undefined;
   return { socket: env.KOMUX_SOCKET, paneId, ...(env.KOMUX_SERVER_ID && { server: env.KOMUX_SERVER_ID }) };
-}
-
-export async function reopen(store: AskStore, id: string, host: HostName): Promise<Launch> {
-  const status = await store.status(id);
-  if (status.status !== "pending") throw new AlreadyAnsweredError(`ask ${id} was already ${status.status}`);
-  const spec = await store.spec(id);
-  return launchForm(resolveHost(host), id, spec.title, store.root);
 }
 
 export async function answer(store: AskStore, id: string): Promise<AskStatus> {

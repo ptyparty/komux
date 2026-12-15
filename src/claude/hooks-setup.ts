@@ -4,19 +4,18 @@ import { join } from "node:path";
 import { selfCommand, shellQuote, shellWords } from "../ask/hosts.ts";
 import { claudeConfigDir } from "./sessions.ts";
 
-type HookCommand = { type: string; command?: string; timeout?: number; async?: boolean; asyncRewake?: boolean; [key: string]: unknown };
+type HookCommand = { type: string; command?: string; timeout?: number; [key: string]: unknown };
 type HookGroup = { matcher?: string; hooks?: HookCommand[]; [key: string]: unknown };
 export type Settings = { hooks?: Record<string, HookGroup[]>; [key: string]: unknown };
 
-type Wanted = { event: string; tools?: string[]; star?: boolean; wake?: boolean; timeout: number; why: string };
+type Wanted = { event: string; tools?: string[]; star?: boolean; timeout: number; why: string };
 type Found = { group: HookGroup; hook: HookCommand };
 
 const longTimeout = 3600;
 
 const wanted: Wanted[] = [
-  { event: "UserPromptSubmit", timeout: 10, why: "working badge, and answers to forms you closed" },
+  { event: "UserPromptSubmit", timeout: 10, why: "working badge" },
   { event: "Stop", timeout: 10, why: "done badge and the last reply" },
-  { event: "Stop", wake: true, timeout: 86400, why: "wake Claude when you answer a form it left open" },
   { event: "Notification", star: true, timeout: 10, why: "needs-you badge and notifications" },
   { event: "PermissionRequest", star: true, timeout: 3600, why: "permission popups" },
   { event: "PreToolUse", tools: ["AskUserQuestion", "Bash"], timeout: 3600, why: "question popups, and background commands as jobs" },
@@ -73,7 +72,7 @@ function covers(matcher: string | undefined, want: Wanted): boolean {
 function findHook(settings: Settings, want: Wanted): Found | undefined {
   let partial: Found | undefined;
   for (const group of settings.hooks?.[want.event] ?? []) {
-    const hook = group.hooks?.find((candidate) => candidate.type === "command" && isKomuxHook(candidate.command, Boolean(want.wake)));
+    const hook = group.hooks?.find((candidate) => candidate.type === "command" && isKomuxHook(candidate.command, false));
     if (!hook) continue;
     if (covers(group.matcher, want)) return { group, hook };
     partial ??= { group, hook };
@@ -82,21 +81,34 @@ function findHook(settings: Settings, want: Wanted): Found | undefined {
 }
 
 function problem(want: Wanted, found: Found | undefined): Problem | undefined {
-  const label = `${want.event}${want.wake ? " (wake)" : ""}${want.tools ? ` [${want.tools.join("|")}]` : ""}`;
+  const label = `${want.event}${want.tools ? ` [${want.tools.join("|")}]` : ""}`;
   const upgrade = (detail: string) => ({ label: `${label}: ${detail}`, why: want.why, upgrade: true });
   if (!found) return { label, why: want.why, upgrade: false };
   if (!covers(found.group.matcher, want)) return upgrade("widen matcher");
-  if (want.wake && !(found.hook.async && found.hook.asyncRewake)) return upgrade("run async with asyncRewake");
   if (want.timeout >= longTimeout && (found.hook.timeout ?? 0) < want.timeout) return upgrade(`raise timeout to ${want.timeout}s`);
   return undefined;
 }
 
 export function missingHooks(sources: Settings[]): Problem[] {
-  return wanted.flatMap((want) => {
+  const missing = wanted.flatMap((want) => {
     const problems = sources.map((settings) => problem(want, findHook(settings, want)));
     if (problems.some((found) => found === undefined)) return [];
     return [problems.find((found) => found!.upgrade) ?? problems[0]!];
   });
+  const stale = sources.some((settings) => withoutWake(settings) !== settings) ? [{ label: "Stop (wake): remove", why: "answers to forms now come through ponpoko", upgrade: true }] : [];
+  return [...missing, ...stale];
+}
+
+function withoutWake(settings: Settings): Settings {
+  const stop = settings.hooks?.Stop;
+  if (!stop?.some((group) => group.hooks?.some((hook) => isKomuxHook(hook.command, true)))) return settings;
+  const kept = stop.flatMap((group) => {
+    if (!group.hooks) return [group];
+    const left = group.hooks.filter((hook) => !isKomuxHook(hook.command, true));
+    return left.length > 0 ? [{ ...group, hooks: left }] : [];
+  });
+  const { Stop: _, ...others } = settings.hooks!;
+  return { ...settings, hooks: kept.length > 0 ? { ...others, Stop: kept } : others };
 }
 
 export function installHooks(target: Settings, others: Settings[], fallbackCommand: string): Settings {
@@ -105,7 +117,7 @@ export function installHooks(target: Settings, others: Settings[], fallbackComma
     .flatMap((group) => group.hooks ?? [])
     .find((hook) => isKomuxHook(hook.command, false))?.command;
   const command = existing ?? fallbackCommand;
-  const hooks: Record<string, HookGroup[]> = structuredClone(target.hooks ?? {});
+  const hooks: Record<string, HookGroup[]> = structuredClone(withoutWake(target).hooks ?? {});
   for (const want of wanted) {
     if (others.some((settings) => !problem(want, findHook(settings, want)))) continue;
     const groups = (hooks[want.event] ??= []);
@@ -118,9 +130,8 @@ export function installHooks(target: Settings, others: Settings[], fallbackComma
     const hook: HookCommand = {
       ...found?.hook,
       type: "command",
-      command: found?.hook.command ?? (want.wake ? `${command} --wake` : command),
+      command: found?.hook.command ?? command,
       timeout: Math.max(found?.hook.timeout ?? 0, want.timeout),
-      ...(want.wake && { async: true, asyncRewake: true }),
     };
     const matcher = want.tools ? want.tools.join("|") : want.star ? "*" : undefined;
     groups.push({ ...(matcher && { matcher }), hooks: [hook] });

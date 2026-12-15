@@ -11,7 +11,7 @@ Default to using Bun instead of Node.js.
 ## Layout
 
 - `src/form/`: the form spec schema, the `when` expression language, the form state machine (`controller.ts`), key bindings, and the OpenTUI view.
-- `src/ask/`: the file-backed ask store and the hosts that open a form (zellij, tmux), used by the hooks, scripts and the `komux ask` CLI.
+- `src/ask/`: the file-backed ask store and the komux popup that shows a form, used by the hooks' permission, plan and question popups and by scripts.
 - `src/mcp/`: the MCP server, with the script tools.
 - `src/cli.ts`: the `komux` command.
 - `skills/komux-script/`: the agent skill for scripts. Agents ask forms through ponpoko, whose inbox items can carry a form that komux draws (`src/mux/inbox.ts`).

@@ -1,5 +1,5 @@
 import { createCliRenderer } from "@opentui/core";
-import { ask, askOwner } from "../ask/ask.ts";
+import { ask } from "../ask/ask.ts";
 import { AskStore } from "../ask/store.ts";
 import { sendControl, type ControlRequest } from "../mux/control.ts";
 import { oneLine, scriptForm, type ScriptCall, type ScriptRequest } from "./api.ts";
@@ -95,7 +95,7 @@ export async function runScriptHost(id: string): Promise<void> {
         if (shown) await control({ method: "job.hide", params: { jobId } });
         try {
           const askStore = new AskStore();
-          const outcome = await ask(askStore, form, "komux", 0, { owner: askOwner(process.env), signal: asks.signal });
+          const outcome = await ask(askStore, form, 0, { signal: asks.signal });
           if (outcome.status.status !== "pending") return outcome.status;
           return await askStore.settled(outcome.id, { signal: asks.signal });
         } finally {

@@ -12,7 +12,7 @@ describe("ask", () => {
     try {
       const withdraw = new AbortController();
       const spec = parseFormSpec({ title: "Pick", elements: [{ type: "confirm", id: "ok", label: "OK?" }] });
-      const outcome = ask(new AskStore(root), spec, "none", 5000, { signal: withdraw.signal });
+      const outcome = ask(new AskStore(root), spec, 5000, { signal: withdraw.signal });
       withdraw.abort();
       expect((await outcome).status).toEqual({ status: "cancelled" });
     } finally {
