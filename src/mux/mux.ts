@@ -14,6 +14,7 @@ import { WorkspaceStore } from "./workspace-store.ts";
 import { ReplyStore } from "./reply-store.ts";
 import { paneIds, type PaneId } from "./layout.ts";
 import { selfCommand } from "../ask/hosts.ts";
+import { formSpec } from "../form/schema.ts";
 import { Pane, type CommandEvent } from "./pane.ts";
 import { ReadScheduler } from "./pty.ts";
 import { TabDirs } from "./tab-dirs.ts";
@@ -383,6 +384,17 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
     redraw: (id) => panes.get(id)?.redraw(),
     inboxVerb: (id, verb, text) => inbox?.handle(id, verb, text),
     openInboxItem: (id) => inbox?.open(id) ?? false,
+    answerInboxForm: (near, item) => {
+      const parsed = formSpec.safeParse(item.form);
+      if (!parsed.success) return "komux can't draw this form";
+      const key = `form:${item.id}`;
+      if (workspace.raiseViewPopup(key)) return undefined;
+      const tabId = workspace.tabOf(near)?.id;
+      if (tabId === undefined) return "There's no tab to show the form in";
+      const file = join(tabDirs.tabDir(tabId), `form-${item.id.replace(/[^\w-]/g, "_")}.json`);
+      void Bun.write(file, JSON.stringify(parsed.data)).then(() => openViewPopup(near, [...selfCommand(), "form", file, "--item", item.id], parsed.data.title, { width: 80, height: 80 }, true, key));
+      return undefined;
+    },
   };
 
   const conversations = new ConversationTitles(() => refresh());
@@ -818,6 +830,17 @@ export function createMux(renderer: CliRenderer, options: MuxOptions): Mux {
           }
           return { ok: true };
         }
+        case "inbox.open": {
+          if (!inbox) return { ok: false, error: "komux has no inbox from a plugin" };
+          const problem = workspace.openInboxById(request.params.id);
+          refresh();
+          return problem ? { ok: false, error: problem } : { ok: true };
+        }
+        case "inbox.handle":
+          if (!inbox) return { ok: false, error: "komux has no inbox from a plugin" };
+          workspace.inboxVerbById(request.params.id, request.params.verb, request.params.text);
+          refresh();
+          return { ok: true };
         case "popup.hide":
           if (!workspace.hidePopup(request.params.paneId)) return { ok: false, error: `no popup ${request.params.paneId}` };
           refresh();

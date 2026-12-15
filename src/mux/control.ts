@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { z } from "zod";
+import { inboxVerbs } from "./inbox.ts";
 
 const background = z.object({ agents: z.number().int().min(0), tasks: z.number().int().min(0) });
 
@@ -84,6 +85,8 @@ export const controlRequest = z.discriminatedUnion("method", [
     method: z.literal("claude.compose"),
     params: z.object({ paneId: z.number().int(), context: z.object({ text: z.string().min(1), label: z.string().min(1) }).optional() }),
   }),
+  z.object({ method: z.literal("inbox.open"), params: z.object({ id: z.string().min(1) }) }),
+  z.object({ method: z.literal("inbox.handle"), params: z.object({ id: z.string().min(1), verb: z.enum(inboxVerbs), text: z.string().optional() }) }),
   z.object({ method: z.literal("agent.prompt"), params: z.object({ paneId: z.number().int(), text: z.string().min(1), inbox: z.string().min(1).optional() }) }),
   z.object({ method: z.literal("popup.hide"), params: z.object({ paneId: z.number().int() }) }),
   z.object({ method: z.literal("job.hide"), params: z.object({ jobId: z.number().int() }) }),

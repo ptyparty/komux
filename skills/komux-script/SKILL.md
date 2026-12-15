@@ -1,6 +1,6 @@
 ---
 name: komux-script
-description: Runs a small TypeScript program inside the user's komux that draws a live panel, dock row, tray chip or toasts, asks questions, and talks back to you, via the komux `script_run`/`script_send`/`script_wait`/`script_stop` MCP tools or the `komux script` CLI. Use for UI a single form can't give, such as a checklist or progress panel you update as you work, a multi-step wizard with computed steps, or a table the user picks rows from. For one round of questions use `komux-ask` instead.
+description: Runs a small TypeScript program inside the user's komux that draws a live panel, dock row, tray chip or toasts, asks questions, and talks back to you, via the komux `script_run`/`script_send`/`script_wait`/`script_stop` MCP tools or the `komux script` CLI. Use for UI a single form can't give, such as a checklist or progress panel you update as you work, a multi-step wizard with computed steps, or a table the user picks rows from. For one round of questions use ponpoko's `ask` with a form instead.
 ---
 
 # komux scripts
@@ -47,7 +47,7 @@ render();
 | `komux.dock(text \| null)` | A row in the dock strip at the bottom of the tab |
 | `komux.tray(text \| null)` | A chip beside the tray; clicking it opens the panel |
 | `komux.toast(text)` | A five-second toast; at most one a second |
-| `await komux.ask(form)` | A `komux-ask` form (no `image` or `slides`); resolves to `{status, values}` |
+| `await komux.ask(form)` | A form as `komux schema` describes it (no `image` or `slides`); resolves to `{status, values}` |
 | `await komux.state()` | Tab, pane and job names, agent and job states in komux |
 | `komux.onEvent(fn)` | `{type:"select", id, value}` on Enter over a list item, table row (value is the row index) or button; `{type:"key", key}` for other keys |
 | `komux.onMessage(fn)` | What you send with `script_send` |

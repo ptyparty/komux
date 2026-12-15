@@ -13,13 +13,13 @@ A terminal multiplexer that agents can drive. Phase 1 is the agent forms layer: 
 ```bash
 bun install
 bun link                          # puts `komux` on PATH
-claude mcp add komux -- komux mcp # gives Claude Code the ask and wait tools
+claude mcp add komux -- komux mcp # gives Claude Code the script tools
 komux setup --yes                 # adds komux's hooks, skill and rules to Claude Code's config
 ```
 
-`komux setup` lists what komux adds to Claude Code's config and whether each part is there: the hooks below, the `komux-ask` and `komux-script` skills so agents know when and how to ask and run scripts, and three rules. `komux-jobs` has Claude run long commands as komux jobs with short names, `komux-replies` lets it quiet replies that need nothing from you, and `komux-workspaces` has it hand separate work to a fresh Claude in a workspace of its own, which you can open and talk to, rather than a hidden subagent. `--yes` sets up whatever is missing, `--pick` lets you choose in a form, and `--remove` takes it all out again. The skill and rules are links into this checkout, so they follow it as you update it. Anything else already there under the same name is moved to `~/.claude/komux-backup/` and put back by `--remove`; `komux claude`'s offer only adds what is missing, and leaves moving things aside to `komux setup`. `komux claude` offers the same when it starts inside komux.
+`komux setup` lists what komux adds to Claude Code's config and whether each part is there: the hooks below, the `komux-script` skill so agents know when and how to run scripts, and three rules. `komux-jobs` has Claude run long commands as komux jobs with short names, `komux-replies` lets it quiet replies that need nothing from you, and `komux-workspaces` has it hand separate work to a fresh Claude in a workspace of its own, which you can open and talk to, rather than a hidden subagent. `--yes` sets up whatever is missing, `--pick` lets you choose in a form, and `--remove` takes it all out again. The skill and rules are links into this checkout, so they follow it as you update it. Anything else already there under the same name is moved to `~/.claude/komux-backup/` and put back by `--remove`; `komux claude`'s offer only adds what is missing, and leaves moving things aside to `komux setup`. `komux claude` offers the same when it starts inside komux.
 
-The `ask`, `wait` and `script_*` tools are marked read-only, so Claude Code can use them in plan mode without asking permission. Scripts can only change what komux shows, so they count as read-only too.
+The `script_*` tools are marked read-only, so Claude Code can use them in plan mode without asking permission. Scripts can only change what komux shows, so they count as read-only too.
 
 ### macOS support
 
@@ -50,7 +50,9 @@ komux schema                                      # JSON Schema for form specs
 komux mcp                                         # MCP server on stdio
 ```
 
-Run `komux --help` for every option. `skills/komux-ask/SKILL.md` documents the form spec.
+Run `komux --help` for every option, and `komux schema` for the form spec.
+
+Agents no longer ask forms through komux: the `ask` and `wait` MCP tools and the `komux-ask` skill are gone. With ponpoko, an agent asks through ponpoko's `ask` tool, which takes the same form spec. The form waits in ponpoko's inbox, and komux draws it when you answer it from Alt q. Without ponpoko, agents ask in chat, and Claude's own questions and permission prompts still open as komux popups.
 
 ### Keys in a form
 
@@ -113,7 +115,7 @@ When komux starts with no `startup` tabs and you have workspaces from before, it
 
 **Waiting for you.** The tray always starts with `? N`, the number of things agents are waiting on you for in every running workspace: permission requests, plans, questions and komux forms that are still open, Claudes waiting for input, and Claude replies you haven't read (brief and silent replies don't count). Alt q, or a click on the chip, lists them oldest first with the workspace each is in and how long it has waited. Enter goes to that workspace and puts the question or reply on screen. Alt q and Alt u work while a question is showing.
 
-**A plugin's inbox.** When a plugin supplies an `inbox`, as ponpoko's does, Alt q and the `? N` chip list its items, read or not, in place of komux's unread replies. `●` marks an unread item and `○` a read one still open. Enter opens a Claude's reply over the workspace you're in, which reads it, and hands any other item to the plugin. Typing doesn't filter this list: **a** answers, **m** marks a report read, **l** leaves a question unanswered, **u** marks it unread and **e** archives it. In an open reply, **Ctrl s** sends your answer and **Alt r**, **Alt l**, **Alt U** and **Alt A** do the same as m, l, u and e. Toasts and the tab's `💬` stay komux's own.
+**A plugin's inbox.** When a plugin supplies an `inbox`, as ponpoko's does, Alt q and the `? N` chip list its items, read or not, in place of komux's unread replies. `●` marks an unread item and `○` a read one still open. Enter opens a Claude's reply over the workspace you're in, which reads it, opens an item with a form as that form, and hands any other item to the plugin. A submitted form answers its item with the values, and **Not right now** leaves it in the inbox, marked in progress. Typing doesn't filter this list: **a** answers, **m** marks a report read, **l** leaves a question unanswered, **u** marks it unread and **e** archives it. In an open reply, **Ctrl s** sends your answer and **Alt r**, **Alt l**, **Alt U** and **Alt A** do the same as m, l, u and e. Toasts and the tab's `💬` stay komux's own.
 
 Workspace mode, Ctrl Space w, works on the current workspace: `c` opens a new one in `defaultCwd`, or else the focused pane's directory, `x` closes it straight away (it stays in the picker; the only open workspace can't be closed), `r` renames it, `R` rebuilds it from its layout with a new Claude once you type `yes`, `d` deletes it once you type `yes`, and `a` goes back to the last one.
 
@@ -335,8 +337,8 @@ Removing the line removes the plugin. Plugins can't use a key the config or anot
 
 One plugin can also supply an `inbox`, which komux shows on Alt q in place of its own unread replies:
 
-- `stream`: a program komux runs for the session's life, as with a helper. Each time the inbox changes it prints the whole of it on one line, as `{"items": [...]}`. Each item has an `id`, a one-line `title`, `at` in milliseconds, `read`, `answerNeeded`, and optionally `session` (the Claude's session id, so komux knows its pane), `detail` (shown under the title) and `text` (the reply to show). While the program isn't running, komux falls back to its own replies.
-- `handle`: komux runs it with the item's id and a verb appended (`read`, `unread`, `done`, `declined` or `archive`), plus `--text TEXT` for an answer typed in the reply view.
+- `stream`: a program komux runs for the session's life, as with a helper. Each time the inbox changes it prints the whole of it on one line, as `{"items": [...]}`. Each item has an `id`, a one-line `title`, `at` in milliseconds, `read`, `answerNeeded`, and optionally `session` (the Claude's session id, so komux knows its pane), `detail` (shown under the title), `text` (the reply to show) and `form` (a form spec, as `komux schema` describes, which komux draws when the item is opened). While the program isn't running, komux falls back to its own replies.
+- `handle`: komux runs it with the item's id and a verb appended (`read`, `unread`, `done`, `declined`, `progress` or `archive`), plus `--text TEXT` for an answer typed in the reply view. A submitted form is `done` with the form's result as JSON in `--text`, and **Not right now** is `progress` with its result.
 - `open`: optional; komux runs it with the item's id appended for an item it can't show itself, such as one not from a Claude.
 
 ## Event stream

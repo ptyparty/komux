@@ -173,6 +173,12 @@ class FakeHost implements PaneHost {
     return this.opensItems;
   }
   peekedItems: (InboxItem | undefined)[] = [];
+  forms: [number, string][] = [];
+  formProblem: string | undefined;
+  answerInboxForm(near: number, item: InboxItem): string | undefined {
+    if (!this.formProblem) this.forms.push([near, item.id]);
+    return this.formProblem;
+  }
 }
 
 function key(spec: string): InputKey {
@@ -2902,6 +2908,36 @@ describe("a plugin's inbox", () => {
     workspace.openViewPopup(71, "peek", workspace.focused, undefined, host.peekKeys.at(-1));
     press(workspace, "alt+r");
     expect(host.verbs.at(-1)).toEqual(["r1", "done", undefined]);
+    expect(workspace.inbox).toEqual([]);
+  });
+
+  test("a form opens as that form over the current workspace and reads it, and never as the Claude's reply", () => {
+    const { host, workspace, claude, elsewhere } = withClaude();
+    workspace.setAgentState(claude, "working");
+    workspace.setAgentState(claude, "done", "Built it.");
+    const form = { title: "Deploy?", elements: [{ type: "confirm", id: "go", label: "Go?" }] };
+    workspace.setInbox([item({ id: "r1", session: "s1" }), item({ id: "f1", title: "Claude asks: Deploy?", at: 20, session: "s1", answerNeeded: true, form })]);
+    press(workspace, "alt+q", "down", "a");
+    expect(workspace.tab).toBe(elsewhere);
+    expect(host.forms).toEqual([[workspace.focused, "f1"]]);
+    expect(host.verbs).toEqual([["f1", "read", undefined]]);
+    press(workspace, "alt+1");
+    expect(host.peekKeys.at(-1)).toBe(`peek:${claude}:r1`);
+    host.formProblem = "komux can't draw this form";
+    expect(workspace.openInboxById("f1")).toBeUndefined();
+    expect(workspace.message).toBe("komux can't draw this form");
+    expect(workspace.openInboxById("gone")).toBe("no item gone in the inbox");
+  });
+
+  test("an answer from a form's popup handles its item, or goes straight to the plugin once komux has dropped it", () => {
+    const { host, workspace } = withClaude();
+    workspace.setInbox([item({ id: "f1", answerNeeded: true, form: {} })]);
+    workspace.inboxVerbById("f1", "done", '{"status":"submitted","values":{"go":true}}');
+    workspace.inboxVerbById("f2", "progress", '{"status":"deferred"}');
+    expect(host.verbs).toEqual([
+      ["f1", "done", '{"status":"submitted","values":{"go":true}}'],
+      ["f2", "progress", '{"status":"deferred"}'],
+    ]);
     expect(workspace.inbox).toEqual([]);
   });
 

@@ -9,6 +9,7 @@ import { UnsafeDirectoryError } from "./private-dir.ts";
 import { formSpec, parseFormSpec, type FormSpec } from "./form/schema.ts";
 import { runHook, waitForAnswers } from "./hooks/hook.ts";
 import { isUnknownMethod, sendControl } from "./mux/control.ts";
+import { formAnswer } from "./mux/inbox.ts";
 import { formatDuration, JobLogLines, parseDuration, waitForLine, type JobProgress } from "./mux/job-wait.ts";
 import type { ReplyChoice } from "./mux/peek.ts";
 import { ScriptLaunchError, UnknownScriptError } from "./script/store.ts";
@@ -82,6 +83,8 @@ Usage:
       List asks that have not been answered.
   komux form spec.json
       Show a form in this terminal and print the result.
+  komux form spec.json --item ID
+      Show a plugin inbox item's form in this terminal and hand the answer to the plugin.
   komux form --ask ID [--asks-dir DIR]
       Show a stored ask's form in this terminal and record the answer.
       Closing the form records a cancel.
@@ -204,7 +207,7 @@ async function openCommand(args: string[]): Promise<void> {
 }
 
 async function formCommand(args: string[]): Promise<void> {
-  const { values, positionals } = parse(args, { ask: { type: "string" }, "asks-dir": { type: "string" } });
+  const { values, positionals } = parse(args, { ask: { type: "string" }, "asks-dir": { type: "string" }, item: { type: "string" } });
   if (values.ask !== undefined) {
     await answer(new AskStore(values["asks-dir"]), values.ask);
     return;
@@ -213,7 +216,11 @@ async function formCommand(args: string[]): Promise<void> {
   if (source === undefined || source === "-") {
     throw new UsageError("komux form needs a spec file; stdin is reserved for the keyboard");
   }
-  print(await (await import("./form/show.ts")).showForm(await readSpec(source), async () => {}));
+  const result = await (await import("./form/show.ts")).showForm(await readSpec(source), async () => {});
+  if (values.item === undefined) return print(result);
+  const handled = formAnswer(result);
+  const socket = process.env.KOMUX_SOCKET;
+  if (handled && socket) await sendControl(socket, { method: "inbox.handle", params: { id: values.item, ...handled } }).catch(() => undefined);
 }
 
 function parse<T extends NonNullable<Parameters<typeof parseArgs>[0]>["options"]>(args: string[], options: T) {

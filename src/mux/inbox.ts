@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type { FormResult } from "../form/controller.ts";
 import { writeLog } from "../log.ts";
 
 export const inboxSource = z
   .object({
-    stream: z.array(z.string()).min(1).describe("Long-running program printing the whole Inbox as {\"items\": [...]} JSON, a line each time it changes"),
+    stream: z.array(z.string()).min(1).describe("Long-running program printing the whole Inbox as {\"items\": [...]} JSON, a line each time it changes; an item with a form spec opens as that form"),
     handle: z.array(z.string()).min(1).describe("Program komux runs with an item's id and a verb (read, unread, done, declined, progress, archive, unarchive) appended, and --text TEXT for an answer"),
     open: z.array(z.string()).min(1).optional().describe("Program komux runs with an item's id appended, for an item it can't show itself"),
   })
@@ -20,6 +21,7 @@ export const inboxItem = z.object({
   session: z.string().optional(),
   detail: z.string().optional(),
   text: z.string().optional(),
+  form: z.unknown().optional(),
 });
 
 export type InboxItem = z.infer<typeof inboxItem>;
@@ -27,6 +29,12 @@ export type InboxItem = z.infer<typeof inboxItem>;
 export const inboxVerbs = ["read", "unread", "done", "declined", "progress", "archive", "unarchive"] as const;
 
 export type InboxVerb = (typeof inboxVerbs)[number];
+
+export function formAnswer(result: FormResult): { verb: InboxVerb; text: string } | undefined {
+  if (result.status === "submitted") return { verb: "done", text: JSON.stringify(result) };
+  if (result.status === "deferred") return { verb: "progress", text: JSON.stringify(result) };
+  return undefined;
+}
 
 const inboxLine = z.object({ items: z.array(z.unknown()) });
 

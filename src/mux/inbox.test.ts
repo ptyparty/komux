@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterVerb, InboxFeed, parseInboxLine, type InboxItem } from "./inbox.ts";
+import { afterVerb, formAnswer, InboxFeed, parseInboxLine, type InboxItem } from "./inbox.ts";
 
 const item = (id: string, read = false): InboxItem => ({ id, title: id, at: 1, read, answerNeeded: false });
 
@@ -18,6 +18,14 @@ describe("inbox lines", () => {
     expect(afterVerb(items, "b", "archive").map((kept) => kept.id)).toEqual(["a"]);
     expect(afterVerb(items, "a", "read")[0]?.read).toBe(true);
     expect(afterVerb(items, "b", "unread")[1]?.read).toBe(false);
+  });
+});
+
+describe("a form's answer", () => {
+  test("is done with the values, on it for not right now, and nothing when the form is closed", () => {
+    expect(formAnswer({ status: "submitted", values: { go: true } })).toEqual({ verb: "done", text: '{"status":"submitted","values":{"go":true}}' });
+    expect(formAnswer({ status: "deferred", reason: "later" })).toEqual({ verb: "progress", text: '{"status":"deferred","reason":"later"}' });
+    expect(formAnswer({ status: "cancelled" })).toBeUndefined();
   });
 });
 

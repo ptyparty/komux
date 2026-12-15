@@ -124,6 +124,7 @@ export interface PaneHost {
   redraw(id: PaneId): void;
   inboxVerb(id: string, verb: InboxVerb, text?: string): void;
   openInboxItem(id: string): boolean;
+  answerInboxForm(near: PaneId, item: InboxItem): string | undefined;
 }
 
 export type InputKey = Key & { sequence: string };
@@ -999,7 +1000,7 @@ export class Workspace {
 
   private inboxItemOf(id: PaneId): InboxItem | undefined {
     const session = this.host.paneSession(id);
-    return session === undefined ? undefined : this.inbox?.findLast((item) => item.session === session);
+    return session === undefined ? undefined : this.inbox?.findLast((item) => item.session === session && item.form === undefined);
   }
 
   openQuestions(): void {
@@ -1051,9 +1052,29 @@ export class Workspace {
   }
 
   private openInboxItem(item: InboxItem): void {
+    if (item.form !== undefined) {
+      const problem = this.host.answerInboxForm(this.focused, item);
+      if (problem) this.message = problem;
+      else if (!item.read) this.handleInbox(item, "read");
+      return;
+    }
     const pane = this.inboxPane(item);
     if (pane !== undefined && (item.text !== undefined || (this.replies.get(pane)?.length ?? 0) > 0)) return this.peekAt(pane, this.tab, item);
     if (!this.host.openInboxItem(item.id)) this.message = "komux can't open this one";
+  }
+
+  openInboxById(id: string): string | undefined {
+    const item = this.inbox?.find((candidate) => candidate.id === id);
+    if (!item) return `no item ${id} in the inbox`;
+    this.prompt = undefined;
+    this.openInboxItem(item);
+    return undefined;
+  }
+
+  inboxVerbById(id: string, verb: InboxVerb, text?: string): void {
+    const item = this.inbox?.find((candidate) => candidate.id === id);
+    if (item) this.handleInbox(item, verb, text);
+    else this.host.inboxVerb(id, verb, text);
   }
 
   answeredInbox(id: string, text: string): void {
