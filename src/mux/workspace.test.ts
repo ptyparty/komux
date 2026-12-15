@@ -2862,6 +2862,17 @@ describe("a plugin's inbox", () => {
     expect(host.openedItems).toEqual(["p1"]);
   });
 
+  test("Enter shows an item's text over the current workspace even when no Claude sent it, and reads it", () => {
+    const { host, workspace, elsewhere } = withClaude();
+    workspace.setInbox([item({ id: "c1", title: "parts done: close it?", text: "Everything under ptyparty is done." })]);
+    press(workspace, "alt+q", "return");
+    expect(workspace.tab).toBe(elsewhere);
+    expect(host.peeked.at(-1)?.slice(1)).toEqual(["parts done: close it?", "Everything under ptyparty is done."]);
+    expect(host.peekedItems.at(-1)?.id).toBe("c1");
+    expect(host.openedItems).toEqual([]);
+    expect(host.verbs).toEqual([["c1", "read", undefined]]);
+  });
+
   test("letters on Alt q handle the selected row instead of filtering", () => {
     const { host, workspace } = withClaude();
     workspace.setInbox([item({ id: "r1", session: "s1" }), item({ id: "r2", at: 20, read: true }), item({ id: "r3", at: 30 })]);

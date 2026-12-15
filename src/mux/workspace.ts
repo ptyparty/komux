@@ -1060,6 +1060,12 @@ export class Workspace {
     }
     const pane = this.inboxPane(item);
     if (pane !== undefined && (item.text !== undefined || (this.replies.get(pane)?.length ?? 0) > 0)) return this.peekAt(pane, this.tab, item);
+    if (item.text !== undefined) {
+      const key = `peek:inbox:${item.id}`;
+      if (!this.raiseViewPopup(key)) this.host.peekReply(this.focused, item.title, item.text, key, this.focused, item);
+      if (!item.read) this.handleInbox(item, "read");
+      return;
+    }
     if (!this.host.openInboxItem(item.id)) this.message = "komux can't open this one";
   }
 
