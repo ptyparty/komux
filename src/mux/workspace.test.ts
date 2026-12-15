@@ -4,7 +4,7 @@ import { configSchema } from "./config.ts";
 import type { ReplyChoice } from "./peek.ts";
 import type { Project } from "./projects.ts";
 import type { KeyBinding } from "./config.ts";
-import { draftKey, resumeClaude, runsClaude, Workspace, type InputKey, type PaneHost } from "./workspace.ts";
+import { draftKey, resumeClaude, runsClaude, Workspace, type InputKey, type PaneHost, type Toast } from "./workspace.ts";
 import type { WorkspaceRecord } from "./workspace-store.ts";
 import type { SavedReply } from "./reply-store.ts";
 import type { InboxItem, InboxVerb } from "./inbox.ts";
@@ -1859,8 +1859,8 @@ describe("Workspace", () => {
       workspace.setAgentState(agent, "working");
       expect(workspace.setAgentState(agent, "done", "Build passed.", "brief")).toBe(false);
       expect(workspace.toasts()).toMatchObject([
-        { kind: "reply", reply: { text: "Build passed." }, brief: true },
         { kind: "reply", reply: { text: "Shall I start?" }, brief: false },
+        { kind: "reply", reply: { text: "Build passed." }, brief: true },
       ]);
       expect(workspace.nextToastExpiry()).toBe(5000);
       expect(workspace.latestReply(agent)?.text).toBe("Shall I start?");
@@ -1869,7 +1869,7 @@ describe("Workspace", () => {
       expect(workspace.replies.get(agent)?.map((reply) => reply.text)).toEqual(["Shall I start?", "Build passed."]);
     });
 
-    test("toasts are numbered in the order they show, so Alt and a number opens the one you pick", () => {
+    test("toasts that stay are numbered oldest first, and ones that expire get no number", () => {
       const clock = { now: 1 };
       const { host, workspace } = ide(clock);
       const [first, second] = paneIds(workspace.tab.root) as [number, number];
@@ -1880,14 +1880,18 @@ describe("Workspace", () => {
       clock.now = 10;
       workspace.setAgentState(first, "working");
       workspace.setAgentState(first, "done", "Build passed.", "brief");
-      expect(workspace.toasts().map((toast) => toast.kind === "reply" && [toast.id, toast.reply.text])).toEqual([
-        [first, "Build passed."],
-        [second, "newer question"],
-        [first, "older question"],
-      ]);
+      const failed = workspace.runJob(first, ["false"], "lint")!;
+      workspace.jobFinished(failed, 1);
+      const passed = workspace.runJob(first, ["true"], "test")!;
+      workspace.jobFinished(passed, 0);
+      const describe = (toast: Toast) => (toast.kind === "reply" ? toast.reply.text : toast.kind === "job" ? toast.job.name : toast.note.text);
+      expect(workspace.toasts().map(describe)).toEqual(["older question", "newer question", "lint", "test", "Build passed."]);
+      expect(workspace.numberedToasts().map(describe)).toEqual(["older question", "newer question", "lint"]);
       press(workspace, "alt+2");
       expect(host.picked).toEqual([]);
       expect(host.peeked.map(([id, , text]) => [id, text])).toEqual([[second, "newer question"]]);
+      press(workspace, "alt+4");
+      expect(workspace.message).toBe("No toast 4");
     });
 
     test("a toast opens a lone reply, and lists the agent's replies when there is a choice", () => {

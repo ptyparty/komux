@@ -128,6 +128,14 @@ export interface PaneHost {
 
 export type InputKey = Key & { sequence: string };
 
+function lasts(toast: Toast): boolean {
+  return toast.kind === "job" ? toast.job.state === "failed" : toast.kind === "reply" && !toast.brief;
+}
+
+function toastAt(toast: Toast): number {
+  return toast.kind === "job" ? (toast.job.finished ?? toast.job.started) : toast.kind === "reply" ? toast.reply.at : toast.note.until;
+}
+
 const inboxDone: Record<InboxVerb, string> = {
   read: "Marked it read",
   unread: "Marked it unread",
@@ -669,7 +677,12 @@ export class Workspace {
       const tab = this.ownerTab(note.id);
       return tab && note.until > now ? [{ kind: "note", id: note.id, note, tab }] : [];
     });
-    return [...jobs, ...brief, ...notes, ...unread];
+    const lasting = [...jobs.filter(lasts), ...unread].sort((a, b) => toastAt(a) - toastAt(b));
+    return [...lasting, ...jobs.filter((toast) => !lasts(toast)), ...brief, ...notes];
+  }
+
+  numberedToasts(): Toast[] {
+    return this.toasts().filter(lasts);
   }
 
   addNote(id: PaneId, text: string): void {
@@ -1151,7 +1164,7 @@ export class Workspace {
   }
 
   private openToast(number: number): void {
-    const toast = this.toasts()[number - 1];
+    const toast = this.numberedToasts()[number - 1];
     if (!toast) {
       this.message = `No toast ${number}`;
       return;
@@ -1265,7 +1278,8 @@ export class Workspace {
       return true;
     }
     const binding = lookup(this.mode, key);
-    if ((binding?.command.type === "dismiss-toast" || binding?.command.type === "open-toast") && this.toasts().length === 0) return false;
+    if (binding?.command.type === "dismiss-toast" && this.toasts().length === 0) return false;
+    if (binding?.command.type === "open-toast" && this.numberedToasts().length === 0) return false;
     if (binding?.command.type === "reply-source" && this.peekPane() === undefined) return false;
     if (binding?.command.type === "inbox" && (!this.inbox || this.peekPane() === undefined)) return false;
     if (binding?.command.type === "pass") {

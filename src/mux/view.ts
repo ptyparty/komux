@@ -308,13 +308,14 @@ export class MuxView {
 
   private renderToasts(): void {
     const toasts = this.workspace.toasts();
+    const numbered = this.workspace.numberedToasts().length;
     this.toastBox.visible = toasts.length > 0;
     for (const unused of this.toastCards.splice(toasts.length)) unused.box.destroyRecursively();
     if (toasts.length === 0) return;
     const maxWidth = Math.floor(this.renderer.width * 0.6);
     toasts.forEach((toast, index) => {
-      const number = toastNumbers[index];
-      const look = this.toastLook(toast, number);
+      const number = index < numbered ? toastNumbers[index] : undefined;
+      const look = this.toastLook(toast, number, index === 0);
       const target = toast.kind === "job" ? toast.job.id : toast.id;
       const tag = number === undefined ? "" : `${number} `;
       const title = `${tag}${look.title}`;
@@ -351,19 +352,19 @@ export class MuxView {
     return shown;
   }
 
-  private toastLook(toast: ReturnType<Workspace["toasts"]>[number], number: number | undefined): { title: string; aside: string; detail: string; keys: string; color: string; dim?: boolean } {
+  private toastLook(toast: ReturnType<Workspace["toasts"]>[number], number: number | undefined, top: boolean): { title: string; aside: string; detail: string; keys: string; color: string; dim?: boolean } {
     if (toast.kind === "note") {
       return { title: `📣 ${this.workspace.jobStatus(toast.id)?.name ?? "script"}`, aside: toast.tab.name, detail: firstLine(toast.note.text, 60), keys: "", color: theme.accent };
     }
     if (toast.kind === "reply") {
       const name = this.workspace.paneNames.get(toast.id) ?? "Claude";
-      const keys = toast.brief ? "" : [number === undefined ? "" : `Alt ${number} open`, number === 1 ? "Alt x dismiss" : ""].filter(Boolean).join("  ");
+      const keys = toast.brief ? "" : [number === undefined ? "" : `Alt ${number} open`, top ? "Alt x dismiss" : ""].filter(Boolean).join("  ");
       return { title: `💬 ${name}`, aside: toast.tab.name, detail: firstLine(toast.reply.text, 60), keys, color: theme.accent, dim: toast.brief };
     }
     const { job } = toast;
     const failed = job.state === "failed";
     const verb = failed ? "failed" : job.state === "running" ? "running" : "passed";
-    const keys = failed ? [number === undefined ? "Alt a open" : `Alt ${number} open`, number === 1 ? "Alt x dismiss" : ""].filter(Boolean).join("  ") : "";
+    const keys = failed ? [number === undefined ? "Alt a open" : `Alt ${number} open`, top ? "Alt x dismiss" : ""].filter(Boolean).join("  ") : "";
     return { title: `${jobBadge(job)} ${job.name} ${verb}`, aside: jobDetail(job, Date.now()), detail: `${toast.tab.name} › ${job.name}`, keys, color: failed ? theme.error : theme.ok, dim: true };
   }
 
