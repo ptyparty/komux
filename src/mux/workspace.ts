@@ -1065,7 +1065,7 @@ export class Workspace {
     for (const popup of this.popups.filter((candidate) => candidate.tabId === over.id && candidate.kind === "job")) this.popupExited(popup.id);
     this.peeking = true;
     const key = `peek:${id}:${kept.at(-1)!.at}`;
-    if (!this.raisePeek(over, key)) {
+    if (!this.raisePeek(over, id, key)) {
       const title = `${this.paneNames.get(id) ?? "Claude"} · ${tab.name}`;
       const unread = kept.filter((reply) => reply.unread);
       const only = unread.length === 1 ? unread[0] : unread.length === 0 && kept.length === 1 ? kept[0] : undefined;
@@ -1087,9 +1087,11 @@ export class Workspace {
     this.goToAgent({ index: this.tabs.indexOf(tab), id });
   }
 
-  private raisePeek(tab: Tab, key: string): boolean {
-    const peeks = this.popups.filter((popup) => popup.tabId === tab.id && popup.kind === "view" && popup.key?.startsWith("peek:"));
-    const stale = peeks.filter((popup) => popup.key !== key || this.host.isHeld(popup.id));
+  private raisePeek(tab: Tab, id: PaneId, key: string): boolean {
+    const peeks = this.popups.filter((popup) => popup.kind === "view" && popup.key?.startsWith("peek:"));
+    const here = (popup: Popup) => popup.tabId === tab.id;
+    const elsewhere = (popup: Popup) => !here(popup) && popup.key!.startsWith(`peek:${id}:`);
+    const stale = peeks.filter((popup) => (here(popup) && (popup.key !== key || this.host.isHeld(popup.id))) || elsewhere(popup));
     for (const popup of stale) {
       this.host.destroy(popup.id);
       this.popupExited(popup.id);

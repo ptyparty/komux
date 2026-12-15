@@ -356,13 +356,13 @@ export class MuxView {
     }
     if (toast.kind === "reply") {
       const name = this.workspace.paneNames.get(toast.id) ?? "Claude";
-      const keys = toast.brief ? "" : [number === undefined ? "" : `Alt ${number} open`, "Alt x dismiss"].filter(Boolean).join("  ");
+      const keys = toast.brief ? "" : [number === undefined ? "" : `Alt ${number} open`, number === 1 ? "Alt x dismiss" : ""].filter(Boolean).join("  ");
       return { title: `💬 ${name}`, aside: toast.tab.name, detail: firstLine(toast.reply.text, 60), keys, color: theme.accent, dim: toast.brief };
     }
     const { job } = toast;
     const failed = job.state === "failed";
     const verb = failed ? "failed" : job.state === "running" ? "running" : "passed";
-    const keys = failed ? [number === undefined ? "Alt a open" : `Alt ${number} open`, "Alt x dismiss"].join("  ") : "";
+    const keys = failed ? [number === undefined ? "Alt a open" : `Alt ${number} open`, number === 1 ? "Alt x dismiss" : ""].filter(Boolean).join("  ") : "";
     return { title: `${jobBadge(job)} ${job.name} ${verb}`, aside: jobDetail(job, Date.now()), detail: `${toast.tab.name} › ${job.name}`, keys, color: failed ? theme.error : theme.ok, dim: true };
   }
 

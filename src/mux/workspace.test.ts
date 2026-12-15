@@ -907,6 +907,29 @@ describe("Workspace", () => {
     expect(host.peeked.map(([, , text]) => text)).toEqual(["Built it", "Built it again"]);
   });
 
+  test("a reply opened from its toast replaces an exited reply view, and the agent's reply open in another workspace", () => {
+    const clock = { now: 0 };
+    const host = new FakeHost();
+    const workspace = new Workspace(host, undefined, undefined, () => clock.now);
+    const agent = workspace.focused;
+    workspace.setAgentState(agent, "done", "first");
+    workspace.openViewPopup(60, "peek", agent, undefined, `peek:${agent}:0`);
+    press(workspace, "ctrl+space", "w", "c");
+    const near = workspace.focused;
+    clock.now = 5;
+    workspace.setAgentState(agent, "done", "second");
+    press(workspace, "alt+1");
+    expect(host.destroyed).toEqual([60]);
+    workspace.openViewPopup(61, "peek", near, undefined, host.peekKeys[0]);
+    host.held.add(61);
+    workspace.hidePopup(61);
+    workspace.setAgentState(agent, "done", "third");
+    workspace.setAgentState(agent, "done", "fourth");
+    press(workspace, "alt+1");
+    expect(host.destroyed).toEqual([60, 61]);
+    expect(host.picked).toHaveLength(1);
+  });
+
   test("peeking at an agent leaves another tab's open reply alone", () => {
     const host = new FakeHost();
     const workspace = new Workspace(host);
