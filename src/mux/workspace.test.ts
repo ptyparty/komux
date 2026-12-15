@@ -2321,10 +2321,10 @@ describe("command palette", () => {
     expect(workspace.palette!.entries.map((entry) => entry.keys)).toContain("x");
     type(workspace, "delete workspace");
     press(workspace, "return");
-    expect([workspace.prompt?.kind, workspace.mode]).toEqual(["delete-workspace", "workspace"]);
+    expect([workspace.prompt?.kind, workspace.mode]).toEqual(["delete-workspace", "normal"]);
     press(workspace, "escape");
     expect([workspace.prompt, workspace.tabs.length]).toEqual([undefined, 2]);
-    press(workspace, "?", "escape");
+    press(workspace, "ctrl+space", "w", "?", "escape");
     expect([workspace.palette, workspace.mode]).toEqual([undefined, "workspace"]);
   });
 

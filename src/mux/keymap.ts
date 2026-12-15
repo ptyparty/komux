@@ -178,7 +178,7 @@ export const keymap: Record<Mode, ModeKeys> = {
       { keys: ["x"], command: { type: "close-tab" }, then: "normal", name: "close workspace" },
       { keys: ["r"], command: { type: "rename-tab" }, then: "normal", name: "rename workspace" },
       { keys: ["shift+r"], command: { type: "restart-tab" }, then: "normal", name: "restart workspace" },
-      { keys: ["d"], command: { type: "delete-workspace" }, name: "delete workspace" },
+      { keys: ["d"], command: { type: "delete-workspace" }, then: "normal", name: "delete workspace" },
       { keys: ["a"], command: { type: "last-tab" }, then: "normal", name: "last workspace" },
       { keys: ["?"], command: { type: "palette" } },
       backToNormal,
